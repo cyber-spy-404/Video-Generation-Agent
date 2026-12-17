@@ -261,41 +261,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         persons_label: str,
         fonts: Dict[str, Any]
     ) -> Image.Image:
-        img = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        acc = palette["accent"]
-        sec = palette["secondary"]
-
-        # Dynamic top header pill
-        hdr_txt = f"BILLBOARD // {persons_label[:26].upper()}"
-        hbox = d.textbbox((64, 54), hdr_txt, font=fonts["sm"])
-        d.rounded_rectangle([44, 42, min(1036, hbox[2] + 24), 98], radius=12, fill=(10, 12, 20, 220), outline=acc + (225,), width=2)
-        d.text((64, 54), hdr_txt, fill=acc + (255,), font=fonts["sm"])
-
-        # Giant word behind/above head (y: 120..360) sliding in on beat entry
-        beat_age = max(0.0, t - beat["start"])
-        slide_x = int(max(0.0, 1.0 - min(1.0, beat_age * 4.5)) * 220)
-        blink_alpha = 235 if int(t * 6) % 2 == 0 or beat_age > 0.35 else 155
-        hero = beat["hero"]
-        # Ghost/hollow neon effect via outline + translucent fill
-        d.text((65 - slide_x, 125), hero, fill=acc + (48,), font=fonts["giant"], stroke_width=6, stroke_fill=acc + (blink_alpha,))
-
-        # Thin key-word accent tag placed cleanly in upper-left below giant word (never colliding with bottom ASS subs)
-        spk_txt = f"SPEAKING: {persons_label[:26].upper()}"
-        sbox = d.textbbox((80, 302), spk_txt, font=fonts["xs"])
-        d.rounded_rectangle([60, 290, min(980, sbox[2] + 24), 344], radius=10, fill=(0, 0, 0, 175), outline=acc + (225,), width=2)
-        d.text((80, 302), spk_txt, fill=acc + (255,), font=fonts["xs"])
-
-        # Podcast avatar chat reply pill at bottom (y: 1680..1810)
-        d.rounded_rectangle([60, 1680, 1020, 1805], radius=22, fill=(255, 255, 255, 232), outline=acc + (255,), width=3)
-        d.ellipse([82, 1702, 162, 1782], fill=(15, 23, 42, 255), outline=acc + (255,), width=3)
-        d.text((97, 1723), ">_", fill=acc + (255,), font=fonts["med"])
-        d.text((185, 1702), persons_label[:30], fill=(15, 23, 42, 255), font=fonts["sm"])
-        reply_txt = beat["phrase"][:38]
-        rbox = d.textbbox((205, 1749), reply_txt, font=fonts["xs"])
-        d.rounded_rectangle([185, 1740, min(995, rbox[2] + 22), 1784], radius=14, fill=acc + (245,))
-        d.text((205, 1749), reply_txt, fill=(10, 12, 20, 255), font=fonts["xs"])
-        return img
+        return Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
 
     def _draw_layercut_frame(
         self,
@@ -556,61 +522,79 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         }
         beats = _extract_key_beats(word_timings, script_text, duration)
 
-        # 4. Pipe RGBA motion-graphics overlay frames into FFmpeg to composite base + graphics + subtitles + audio
+        # 4. Composite base (+ optional RGBA motion-graphics overlay) + subtitles + audio
         fade_out_st = max(0.5, duration - 0.45)
-        filter_complex = (
-            f"[0:v][1:v]overlay=0:0:shortest=1[with_gfx];"
-            f"[with_gfx]subtitles='{escaped_ass}':fontsdir='{escaped_fonts}',"
-            f"fade=t=in:st=0:d=0.20,fade=t=out:st={fade_out_st:.2f}:d=0.45[outv];"
-            f"[2:a]afade=t=in:st=0:d=0.15,afade=t=out:st={fade_out_st:.2f}:d=0.45[outa]"
-        )
-        cmd_final = [
-            ffmpeg_bin, "-y",
-            "-i", str(graded_base),
-            "-f", "rawvideo", "-vcodec", "rawvideo",
-            "-s", f"{WIDTH}x{HEIGHT}", "-pix_fmt", "rgba", "-r", str(FPS),
-            "-i", "-",
-            "-i", audio_path,
-            "-filter_complex", filter_complex,
-            "-map", "[outv]", "-map", "[outa]",
-            "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k", "-shortest",
-            output_path
-        ]
+        if style_id == "orion_billboard":
+            filter_complex = (
+                f"[0:v]subtitles='{escaped_ass}':fontsdir='{escaped_fonts}',"
+                f"fade=t=in:st=0:d=0.20,fade=t=out:st={fade_out_st:.2f}:d=0.45[outv];"
+                f"[1:a]afade=t=in:st=0:d=0.15,afade=t=out:st={fade_out_st:.2f}:d=0.45[outa]"
+            )
+            cmd_final = [
+                ffmpeg_bin, "-y",
+                "-i", str(graded_base),
+                "-i", audio_path,
+                "-filter_complex", filter_complex,
+                "-map", "[outv]", "-map", "[outa]",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", "-shortest",
+                output_path
+            ]
+            res = subprocess.run(cmd_final, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            returncode, err_bytes = res.returncode, res.stderr
+        else:
+            filter_complex = (
+                f"[0:v][1:v]overlay=0:0:shortest=1[with_gfx];"
+                f"[with_gfx]subtitles='{escaped_ass}':fontsdir='{escaped_fonts}',"
+                f"fade=t=in:st=0:d=0.20,fade=t=out:st={fade_out_st:.2f}:d=0.45[outv];"
+                f"[2:a]afade=t=in:st=0:d=0.15,afade=t=out:st={fade_out_st:.2f}:d=0.45[outa]"
+            )
+            cmd_final = [
+                ffmpeg_bin, "-y",
+                "-i", str(graded_base),
+                "-f", "rawvideo", "-vcodec", "rawvideo",
+                "-s", f"{WIDTH}x{HEIGHT}", "-pix_fmt", "rgba", "-r", str(FPS),
+                "-i", "-",
+                "-i", audio_path,
+                "-filter_complex", filter_complex,
+                "-map", "[outv]", "-map", "[outa]",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", "-shortest",
+                output_path
+            ]
 
-        total_frames = int(duration * FPS) + 1
-        proc = subprocess.Popen(cmd_final, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        try:
-            for f_idx in range(total_frames):
-                t = f_idx / float(FPS)
-                active_beat = beats[-1]
-                for b in beats:
-                    if b["start"] <= t <= b["end"]:
-                        active_beat = b
-                        break
+            total_frames = int(duration * FPS) + 1
+            proc = subprocess.Popen(cmd_final, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                for f_idx in range(total_frames):
+                    t = f_idx / float(FPS)
+                    active_beat = beats[-1]
+                    for b in beats:
+                        if b["start"] <= t <= b["end"]:
+                            active_beat = b
+                            break
 
-                active_speaker = persons_label
-                for st_seg in speaker_timeline:
-                    if st_seg["start"] <= t <= st_seg["end"]:
-                        active_speaker = st_seg.get("speaker_name") or persons_label
-                        break
+                    active_speaker = persons_label
+                    for st_seg in speaker_timeline:
+                        if st_seg["start"] <= t <= st_seg["end"]:
+                            active_speaker = st_seg.get("speaker_name") or persons_label
+                            break
 
-                if style_id == "orion_billboard":
-                    overlay_img = self._draw_billboard_frame(t, active_beat, palette, active_speaker, fonts)
-                elif style_id == "orion_layercut":
-                    overlay_img = self._draw_layercut_frame(t, active_beat, palette, active_speaker, fonts)
-                elif style_id == "orion_spiral":
-                    overlay_img = self._draw_spiral_frame(t, active_beat, palette, active_speaker, fonts)
-                elif style_id == "orion_wine":
-                    overlay_img = self._draw_wine_frame(t, duration, active_beat, palette, active_speaker, fonts)
-                else:
-                    overlay_img = self._draw_aurora_frame(t, active_beat, palette, active_speaker, fonts)
+                    if style_id == "orion_layercut":
+                        overlay_img = self._draw_layercut_frame(t, active_beat, palette, active_speaker, fonts)
+                    elif style_id == "orion_spiral":
+                        overlay_img = self._draw_spiral_frame(t, active_beat, palette, active_speaker, fonts)
+                    elif style_id == "orion_wine":
+                        overlay_img = self._draw_wine_frame(t, duration, active_beat, palette, active_speaker, fonts)
+                    else:
+                        overlay_img = self._draw_aurora_frame(t, active_beat, palette, active_speaker, fonts)
 
-                proc.stdin.write(overlay_img.tobytes())
-        finally:
-            if proc.stdin:
-                proc.stdin.close()
-            _, err_bytes = proc.communicate()
+                    proc.stdin.write(overlay_img.tobytes())
+            finally:
+                if proc.stdin:
+                    proc.stdin.close()
+                _, err_bytes = proc.communicate()
+            returncode = proc.returncode
 
         try:
             if graded_base.exists():
@@ -618,7 +602,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         except Exception:
             pass
 
-        if proc.returncode != 0:
+        if returncode != 0:
             raise RuntimeError(f"Orion render ({style_id}) failed: {err_bytes.decode(errors='ignore')[-400:]}")
 
         db.log("INFO", "OrionStyleRenderer", f"Rendered {spec['badge']} ({spec['active_color_key']}) Short: {Path(output_path).name}")
