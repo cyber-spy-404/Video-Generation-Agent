@@ -17,3 +17,17 @@ services:
     env_file:
       - ../.env
 
+  # Optional VoiceStudio sidecar (enable via: docker compose --profile voicestudio up -d)
+  voicestudio:
+    image: ghcr.io/debpalash/voicestudio:stable
+    profiles: ["voicestudio"]
+    container_name: cybershorts_voicestudio
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3900:3900"
+    environment:
+      - OMNIVOICE_ANALYTICS_DISABLED=1
+    volumes:
+      - ../storage/voicestudio/data:/data
+      - ../storage/voicestudio/models:/root/.cache/huggingface
+

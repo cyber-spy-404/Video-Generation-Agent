@@ -63,14 +63,10 @@ try {
   }
 }
 
-// 4. Clean Disk Space & Install / Verify Python Dependencies
-console.log("\n[*] Checking disk optimization and Python dependencies...");
+// 4. Sync Python Requirements & Clean Disk Space on Every Start/Restart
+console.log("\n[*] Checking disk optimization and syncing Python requirements...");
 
-// Purge any pip cache or leftover extraction zips to free container disk space
-try {
-  execSync(`${pythonCmd} -m pip cache purge`, { stdio: 'ignore' });
-} catch (e) {}
-
+// Purge leftover extraction zips to free container disk space (pip runs below with --no-cache-dir)
 const strayZip = path.join(__dirname, 'cybershorts-vps-deploy.zip');
 if (fs.existsSync(strayZip)) {
   try {
@@ -79,30 +75,25 @@ if (fs.existsSync(strayZip)) {
   } catch (e) {}
 }
 
-let depsReady = false;
-try {
-  execSync(`${pythonCmd} -c "import schedule, requests, edge_tts, PIL, uvicorn, fastapi"`, { stdio: 'ignore' });
-  depsReady = true;
-  console.log("[+] All Python dependencies are satisfied! (schedule, edge-tts, pillow, fastapi, etc.)");
-} catch (e) {
-  depsReady = false;
-}
-
-if (!depsReady) {
-  const reqFile = path.join(__dirname, 'requirements.txt');
-  if (fs.existsSync(reqFile)) {
-    console.log("[*] Installing required packages from requirements.txt (--no-cache-dir for low disk footprint)...");
+const skipReqs = process.env.SKIP_REQUIREMENTS_ON_START === '1';
+const reqFile = path.join(__dirname, 'requirements.txt');
+if (!skipReqs && fs.existsSync(reqFile)) {
+  console.log("[*] Installing/verifying all packages from requirements.txt (--no-cache-dir)...");
+  try {
+    execSync(`${pythonCmd} -m pip install --no-cache-dir -r "${reqFile}" --break-system-packages --no-warn-script-location`, { stdio: 'inherit' });
+    console.log("[+] All requirements.txt packages are installed and up to date!");
+  } catch (err1) {
+    console.log("[*] Retrying requirements sync with --user flag...");
     try {
-      execSync(`${pythonCmd} -m pip install --no-cache-dir -r "${reqFile}" --break-system-packages --no-warn-script-location`, { stdio: 'inherit' });
-      console.log("[+] Dependencies installed successfully!");
-    } catch (err1) {
-      console.log("[*] Retrying pip install with --user and --no-cache-dir...");
+      execSync(`${pythonCmd} -m pip install --no-cache-dir --user -r "${reqFile}" --break-system-packages --no-warn-script-location`, { stdio: 'inherit' });
+      console.log("[+] Requirements synced successfully via --user!");
+    } catch (err2) {
       try {
-        execSync(`${pythonCmd} -m pip install --no-cache-dir --user -r "${reqFile}" --break-system-packages --no-warn-script-location`, { stdio: 'inherit' });
-        console.log("[+] Dependencies installed successfully via --user!");
-      } catch (err2) {
-        console.warn("[!] Full requirements install had issues. Installing critical core packages individually...");
-        const corePackages = ['schedule', 'python-dotenv', 'requests', 'fastapi', 'uvicorn', 'jinja2', 'edge-tts', 'pillow', 'feedparser', 'beautifulsoup4'];
+        execSync(`${pythonCmd} -m pip install --no-cache-dir --user -r "${reqFile}" --no-warn-script-location`, { stdio: 'inherit' });
+        console.log("[+] Requirements synced cleanly!");
+      } catch (err3) {
+        console.warn("[!] Full requirements sync had warnings. Ensuring critical core packages...");
+        const corePackages = ['schedule', 'python-dotenv', 'requests', 'aiohttp', 'fastapi', 'uvicorn', 'jinja2', 'pydantic', 'edge-tts', 'pillow', 'feedparser', 'beautifulsoup4', 'yt-dlp', 'gspread', 'google-api-python-client', 'google-auth-oauthlib', 'google-auth-httplib2'];
         for (const pkg of corePackages) {
           try {
             execSync(`${pythonCmd} -m pip install --no-cache-dir --user ${pkg} --break-system-packages --no-warn-script-location`, { stdio: 'ignore' });
@@ -113,10 +104,12 @@ if (!depsReady) {
         }
       }
     }
-  } else {
-    console.warn("[!] requirements.txt not found. Continuing with installed modules...");
   }
 }
+
+try {
+  execSync(`${pythonCmd} -m pip cache purge`, { stdio: 'ignore' });
+} catch (e) {}
 
 // 5. Verify FFmpeg Availability
 console.log("\n[*] Verifying FFmpeg multimedia engine...");

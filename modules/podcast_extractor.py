@@ -66,6 +66,33 @@ class PodcastExtractor:
     def is_youtube_url(cls, url: str) -> bool:
         return cls.extract_video_id(url) is not None
 
+    @classmethod
+    def extract_start_seconds(cls, url: str) -> Optional[float]:
+        """Extracts optional ?t= or &start= offset (seconds or 1h2m3s) from a shared YouTube URL."""
+        if not url or not isinstance(url, str):
+            return None
+        try:
+            parsed = urlparse(url.strip())
+            qs = parse_qs(parsed.query)
+            raw_t = (qs.get("t") or qs.get("start") or [None])[0]
+            if not raw_t and parsed.fragment:
+                frag_qs = parse_qs(parsed.fragment)
+                raw_t = (frag_qs.get("t") or [None])[0]
+            if not raw_t:
+                return None
+            raw_s = str(raw_t).strip().lower()
+            if re.match(r"^\d+(?:\.\d+)?s?$", raw_s):
+                return float(raw_s.rstrip("s"))
+            m = re.match(r"^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?$", raw_s)
+            if m and any(m.groups()):
+                hrs = int(m.group(1) or 0)
+                mins = int(m.group(2) or 0)
+                secs = float(m.group(3) or 0.0)
+                return round(hrs * 3600 + mins * 60 + secs, 2)
+        except Exception:
+            pass
+        return None
+
     @staticmethod
     def format_timestamp(seconds: float) -> str:
         """Formats seconds into MM:SS or HH:MM:SS."""
@@ -245,7 +272,14 @@ class PodcastExtractor:
                     if not sub_url or ext not in ("json3", "vtt", "srv1"):
                         continue
                     try:
-                        resp = requests.get(sub_url, timeout=15)
+                        hdrs = {
+                            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                            "Accept-Language": "en-US,en;q=0.9",
+                            "Referer": "https://www.youtube.com/",
+                        }
+                        resp = requests.get(sub_url, headers=hdrs, timeout=15)
+                        if resp.status_code == 429:
+                            return [], "rate_limited_429"
                         if resp.status_code != 200 or not resp.text:
                             continue
                         if ext == "json3":

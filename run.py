@@ -1,3 +1,4 @@
+import os
 import sys
 import time
 import argparse
@@ -123,7 +124,26 @@ def main():
     print("⚡ CYBERSHORTS AI: VPS AUTONOMOUS VIDEO PRODUCTION ENGINE")
     print("======================================================================")
 
+    def _ensure_voicestudio_headless(wait_ready: bool = False, auto_install: bool = False):
+        from config import VOICESTUDIO_AUTO_START, VOICE_PROVIDER
+        if VOICESTUDIO_AUTO_START and VOICE_PROVIDER in ("auto", "voicestudio"):
+            from modules.voicestudio_client import voicestudio_server
+            if voicestudio_server.is_runtime_installed():
+                vs_res = voicestudio_server.start_server(wait_ready=wait_ready, timeout=45.0)
+                if vs_res.get("started") or vs_res.get("already_running"):
+                    print(f"[*] 🎙️ VoiceStudio Web Service (Headless Python) running at {vs_res.get('url')}")
+            elif auto_install and os.getenv("VOICESTUDIO_AUTO_SETUP", "true").lower() in ("true", "1", "yes"):
+                res = voicestudio_server.install_runtime(wait=False)
+                if res.get("started"):
+                    print("[*] 🛠️ Bootstrapping VoiceStudio Python 3.11 runtime in background (EdgeTTS active meanwhile)...")
+                else:
+                    print(f"[*] ℹ️ VoiceStudio runtime not bootstrapped yet ({res.get('error') or 'using EdgeTTS fallback'}).")
+            else:
+                print("[*] ℹ️ VoiceStudio headless Python runtime not bootstrapped yet (using EdgeTTS fallback).")
+
     if args.podcast:
+        if args.audio_mode != "original_podcast_audio":
+            _ensure_voicestudio_headless(wait_ready=True)
         print(f"[*] Podcast-to-Shorts requested: {args.podcast} (clips={args.clips}, lang={args.lang}, style={args.style}, audio={args.audio_mode})")
         results = pipeline.create_shorts_from_podcast(
             youtube_url=args.podcast,
@@ -139,6 +159,7 @@ def main():
         return
 
     if args.prompt:
+        _ensure_voicestudio_headless(wait_ready=True)
         print(f"[*] Custom prompt requested: \"{args.prompt}\"")
         print("[*] Generating 9:16 vertical video & publishing today...")
         res = pipeline.create_video_from_prompt(args.prompt, bypass_daily_cap=True)
@@ -158,6 +179,7 @@ def main():
         return
 
     if args.now:
+        _ensure_voicestudio_headless(wait_ready=True)
         print("[*] Running immediate production cycle...")
         completed = pipeline.run_cycle(limit=1)
         print(f"[+] Completed {completed} video(s). Check storage and dashboard.")
@@ -177,6 +199,9 @@ def main():
     from modules.telegram_agent import telegram_agent
     telegram_agent.start_polling()
     print("[*] 2-Way Telegram AI Agent online (Listening for commands from owner)...")
+
+    # Start Headless VoiceStudio Python Web Service (:3900) under web app (auto-install in background if missing)
+    _ensure_voicestudio_headless(wait_ready=False, auto_install=True)
 
     print(f"[*] Starting Web Mission Control on http://{DASHBOARD_HOST}:{DASHBOARD_PORT}")
     print("[*] Access this URL in your browser to monitor jobs and view metrics.")

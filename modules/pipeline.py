@@ -15,6 +15,8 @@ from modules.instagram_uploader import instagram_uploader
 from modules.facebook_uploader import facebook_uploader
 from modules.sheets_sync import sheets_sync
 from modules.style_rotator import style_rotator
+from modules.style_analyzer import style_analyzer
+from modules.quality_inspector import quality_inspector
 from modules.discord_notifier import discord_notifier
 from modules.timing_manager import timing_manager
 from modules.podcast_extractor import podcast_extractor
@@ -29,7 +31,10 @@ class PipelineOrchestrator:
         self,
         article: Dict[str, Any],
         bypass_daily_cap: bool = False,
-        existing_job_id: Optional[int] = None
+        existing_job_id: Optional[int] = None,
+        publish: bool = True,
+        video_style: Optional[str] = None,
+        daily_slot: Optional[int] = None,
     ) -> Optional[Dict[str, Any]]:
         """
         Executes complete production lifecycle for a single cybersecurity / tech news story:
@@ -78,59 +83,73 @@ class PipelineOrchestrator:
                 status="scripted"
             )
 
-            # Select Daily & Intra-Day Dynamic Style Preset (Rotating Voices, Fonts & Colors)
-            style = style_rotator.get_style_for_job(job_id)
+            # Select Daily & Intra-Day Dynamic Style Preset + Load Style Bible
+            # ('daily_alternating' -> vox_collage -> explainer -> zack_3d -> saas_launch)
+            style = style_rotator.get_style_for_job(job_id, video_style=video_style, daily_slot=daily_slot)
+            visual_style = style.get("visual_style", "vox_collage")
+            subtitle_style = style.get("subtitle_style", visual_style)
             db.log("INFO", "Pipeline", f"Job #{job_id} style: {style['style_summary']}")
 
-            # 2. Synthesize Free Neural Audio + Word Timings (Dynamic Voice Rotation)
+            # 2. Synthesize Free Neural Audio + Word Timings (with Hard Silence & Reaction SFX)
             db.update_video(job_id, status="voice_synthesis")
             audio_path, word_timings = voice_engine.generate_speech(
                 script_text,
                 job_id,
                 voice=style["voice"],
                 rate=style["voice_rate"],
-                pitch=style["voice_pitch"]
+                pitch=style["voice_pitch"],
+                visual_style=visual_style,
             )
             db.update_video(job_id, audio_path=audio_path)
 
-            # 3. Generate Word-by-Word Highlighted Subtitles (.ass) with dynamic font & theme
+            # 2B. Pre-Render Shot Plan (/plan + STYLE_BIBLE check)
+            est_dur = video_compositor.get_audio_duration(audio_path) + 0.8
+            plan = style_analyzer.create_shot_plan(job_id, video_title, script_text, visual_style, est_dur)
+            db.log("INFO", "Pipeline", f"Planned {plan['shot_count']} shots for Job #{job_id} ({visual_style}, bible={plan['bible_loaded']})")
+
+            # 3. Generate Word-by-Word Highlighted Subtitles (.ass) with active video style
             db.update_video(job_id, status="subtitling")
             subs_path = subtitle_engine.generate_ass_subtitles(
                 word_timings,
                 job_id,
                 font_name=style["font_name"],
                 font_size=style["font_size"],
-                highlight_color=style["highlight_color"]
+                highlight_color=style["highlight_color"],
+                subtitle_style=subtitle_style
             )
             db.update_video(job_id, subtitles_path=subs_path)
 
-            # 4. Render 9:16 Vertical Video (Themed typography & story-matched visual vibe)
+            # 4. Parallel Stage: Render EN Video + Prep Hindi/Hinglish Script, Voice & Subtitles concurrently
             db.update_video(job_id, status="rendering")
-            video_path = video_compositor.compose_video(
-                job_id=job_id,
-                title=video_title,
-                category=category,
-                audio_path=audio_path,
-                subtitles_path=subs_path,
-                font_path=style.get("font_path"),
-                border_color=style.get("badge_border_rgb", (0, 229, 255, 180)),
-                script_text=script_text,
-                word_timings=word_timings,
-                output_filename=f"short_{job_id}.mp4"
-            )
-            db.update_video(job_id, video_path=video_path, status="rendered")
 
-            # 4B. Generate Instagram Edition (Spoken Hindi Language + Hinglish Transcript Subtitles)
-            ig_video_path = video_path
-            hindi_caption = script_text
-            try:
+            def _render_en_and_qa():
+                vp = video_compositor.compose_video(
+                    job_id=job_id,
+                    title=video_title,
+                    category=category,
+                    audio_path=audio_path,
+                    subtitles_path=subs_path,
+                    font_path=style.get("font_path"),
+                    border_color=style.get("badge_border_rgb", (37, 99, 235, 240)),
+                    script_text=script_text,
+                    word_timings=word_timings,
+                    output_filename=f"short_{job_id}.mp4",
+                    visual_style=visual_style
+                )
+                quality_inspector.inspect_and_fix_video(vp, job_id=job_id, target_lufs=-14.0)
+                return vp
+
+            def _prep_hinglish_assets():
+                hi_job_id = int(f"88{job_id}")
                 db.log("INFO", "Pipeline", f"Crafting Hindi Voice + Hinglish Subtitles for Instagram Reels (Job #{job_id})...")
                 hindi_script = scriptwriter.generate_hindi_hinglish_script(script_data, article, job_id=job_id)
                 audio_hi_path, timings_hi = voice_engine.generate_speech(
                     hindi_script["hindi_speech"],
-                    job_id=int(f"88{job_id}"),
-                    voice="hi-IN-MadhurNeural",
-                    rate=config.VOICE_RATE
+                    job_id=hi_job_id,
+                    voice=style.get("hindi_voice", "hi-IN-MadhurNeural"),
+                    rate=config.VOICE_RATE,
+                    pitch=style.get("hindi_pitch", config.VOICE_PITCH),
+                    visual_style=visual_style,
                 )
                 duration_hi = video_compositor.get_audio_duration(audio_hi_path)
                 hinglish_timings = subtitle_engine.align_text_to_word_timings(
@@ -138,30 +157,64 @@ class PipelineOrchestrator:
                     timings_hi,
                     duration_hi
                 )
+                ig_highlight = (
+                    style["highlight_color"]
+                    if visual_style in ("vox_collage", "explainer", "zack_3d", "saas_launch")
+                    else "&H00F755A8&"
+                )
                 subs_hi_path = subtitle_engine.generate_ass_subtitles(
                     hinglish_timings,
-                    job_id=int(f"88{job_id}"),
+                    job_id=hi_job_id,
                     font_name=style["font_name"],
                     font_size=style["font_size"],
-                    highlight_color="&H00F755A8&"  # Electric Lavender / Purple matching alex.cyberx reference reel
+                    highlight_color=ig_highlight,
+                    subtitle_style=subtitle_style
                 )
-                ig_video_path = video_compositor.compose_video(
-                    job_id=int(f"88{job_id}"),
-                    title=hindi_script.get("title", video_title),
-                    category=category,
-                    audio_path=audio_hi_path,
-                    subtitles_path=subs_hi_path,
-                    font_path=style.get("font_path"),
-                    border_color=style.get("badge_border_rgb", (0, 229, 255, 180)),
-                    script_text=hindi_script.get("hinglish_subtitles"),
-                    word_timings=hinglish_timings,
-                    output_filename=f"short_instagram_{job_id}.mp4"
-                )
-                hindi_caption = hindi_script.get("caption", script_text)
-                db.log("INFO", "Pipeline", f"Instagram Edition rendered: short_instagram_{job_id}.mp4 (Hindi Voice + Hinglish Subtitles)")
-            except Exception as hi_err:
-                db.log("WARNING", "Pipeline", f"Instagram Hindi/Hinglish generation fallback: {hi_err}")
+                return {
+                    "hi_job_id": hi_job_id,
+                    "hindi_script": hindi_script,
+                    "audio_hi_path": audio_hi_path,
+                    "hinglish_timings": hinglish_timings,
+                    "subs_hi_path": subs_hi_path,
+                }
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as stage_pool:
+                fut_en = stage_pool.submit(_render_en_and_qa)
+                fut_hi_prep = stage_pool.submit(_prep_hinglish_assets)
+                video_path = fut_en.result()
+                db.update_video(job_id, video_path=video_path, status="rendered")
+
+                # 4B. Render Instagram/FB Hinglish Edition + Draft-1 QA Inspection
                 ig_video_path = video_path
+                hindi_caption = script_text
+                try:
+                    hi_assets = fut_hi_prep.result()
+                    hindi_script = hi_assets["hindi_script"]
+                    ig_video_path = video_compositor.compose_video(
+                        job_id=hi_assets["hi_job_id"],
+                        title=hindi_script.get("title", video_title),
+                        category=category,
+                        audio_path=hi_assets["audio_hi_path"],
+                        subtitles_path=hi_assets["subs_hi_path"],
+                        font_path=style.get("font_path"),
+                        border_color=style.get("badge_border_rgb", (37, 99, 235, 240)),
+                        script_text=hindi_script.get("hinglish_subtitles"),
+                        word_timings=hi_assets["hinglish_timings"],
+                        output_filename=f"short_instagram_{job_id}.mp4",
+                        visual_style=visual_style
+                    )
+                    quality_inspector.inspect_and_fix_video(ig_video_path, job_id=hi_assets["hi_job_id"], target_lufs=-14.0)
+                    hindi_caption = hindi_script.get("caption", script_text)
+                    db.log("INFO", "Pipeline", f"Instagram Edition rendered: short_instagram_{job_id}.mp4 (Hindi Voice + Hinglish Subtitles, Style: {visual_style})")
+                except Exception as hi_err:
+                    db.log("WARNING", "Pipeline", f"Instagram Hindi/Hinglish generation fallback: {hi_err}")
+                    ig_video_path = video_path
+
+            if not publish:
+                db.update_video(job_id, ig_video_path=ig_video_path, status="rendered")
+                db.update_article_status(article_url, "rendered")
+                db.log("INFO", "Pipeline", f"Local preview render complete for Job #{job_id} (publish=False; no social upload performed).")
+                return db.get_video(job_id)
 
             # 5. Free Unlimited Cloud Storage (Telegram Bot / Cloud)
             db.update_video(job_id, status="uploading_storage")
@@ -885,28 +938,66 @@ class PipelineOrchestrator:
         db.log("INFO", "Pipeline", f"Podcast-to-Shorts completed {len(results)}/{len(highlights)} Short(s) for '{podcast_meta.get('title', '')[:45]}'.")
         return results
 
-    def create_video_from_prompt(self, prompt: str, bypass_daily_cap: bool = True) -> Optional[Dict[str, Any]]:
+    def create_video_from_prompt(
+        self,
+        prompt: str,
+        bypass_daily_cap: bool = True,
+        category: Optional[str] = None,
+        publish: bool = True,
+        video_style: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
         """
-        Creates, renders, and publishes a complete dual-language video based on an on-demand custom user prompt.
-        Immediately publishes that day to YouTube Shorts and Instagram Reels.
+        Creates, renders, and optionally publishes a complete dual-language video based on a custom prompt.
         """
+        import re
         import time
         from datetime import datetime
-        clean_prompt = prompt.strip()
+        raw_stripped = prompt.strip()
+        resolved_video_style = video_style
+        prefix_match = re.match(
+            r"^/(?:orionedits-)?(explainer|vox-collage|zack-3d|saas-launch)\b\s*",
+            raw_stripped,
+            flags=re.IGNORECASE,
+        )
+        if resolved_video_style is None and prefix_match:
+            resolved_video_style = prefix_match.group(1).lower().replace("-", "_")
+
+        clean_prompt = re.sub(
+            r"^/(?:orionedits-)?(?:explainer|vox-collage|zack-3d|saas-launch)\s*",
+            "",
+            raw_stripped,
+            flags=re.IGNORECASE,
+        ).strip()
+
+        resolved_category = (category or "").strip()
+        if not resolved_category:
+            low = clean_prompt.lower()
+            if any(k in low for k in ("ai", "llm", "deepseek", "openai", "claude", "gemini", "chip", "transistor")):
+                resolved_category = "Frontier AI"
+            elif any(k in low for k in ("cyber", "hack", "exploit", "cve", "spyware", "pentest", "sim swap", "authenticator")):
+                resolved_category = "Cybersecurity & Technology"
+            else:
+                resolved_category = "General Documentary"
+
         custom_url = f"custom://prompt/{int(time.time())}"
         article = {
             "url": custom_url,
             "title": clean_prompt,
             "source": "Custom Owner Prompt",
-            "category": "Cybersecurity & Technology",
-            "summary": f"In-depth breakdown requested by channel owner on: {clean_prompt}",
+            "category": resolved_category,
+            "summary": f"In-depth visual breakdown requested by channel owner on: {clean_prompt}",
             "published_at": datetime.utcnow().isoformat(),
             "discovered_at": datetime.utcnow().isoformat(),
             "status": "pending"
         }
         db.insert_article(article)
-        db.log("INFO", "Pipeline", f"Received custom prompt from owner: '{clean_prompt}'. Launching immediate production cycle...")
-        return self.process_article(article, bypass_daily_cap=bypass_daily_cap)
+        db.log("INFO", "Pipeline", f"Received custom prompt from owner: '{clean_prompt}' ({resolved_category}). Launching production...")
+        return self.process_article(
+            article,
+            bypass_daily_cap=bypass_daily_cap,
+            publish=publish,
+            video_style=resolved_video_style,
+        )
 
     def retry_video_job(self, job_id: int) -> Optional[Dict[str, Any]]:
         """

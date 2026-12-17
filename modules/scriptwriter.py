@@ -15,8 +15,9 @@ MANDATORY RULES:
 3. THE MECHANISM (EXPLOIT): Explain clearly in plain, gripping English how the bug or breach happened (SQL injection, cookie hijacking, memory overflow, API auth bypass). No boring academic jargon.
 4. ACTIONABLE IMPACT: Tell developers, tech fans, or everyday users what it means and how it was patched.
 5. COMPLETE CONCLUSION: Deliver an authoritative, actionable closing advice line so the thought is 100% complete.
-6. WORD COUNT: 85 to 110 words total (aiming for roughly 35-42 seconds at 150 words per minute).
-7. CLEAN OUTPUT: No stage directions, no [music], no (sound effect), no asterisks. ONLY the spoken words.
+6. MAN-STYLE VOICE CADENCE & PAUSES: Write like an expressive male creator talking directly to the viewer — keep each sentence/clause concise (8 to 14 words per breath) and include 1-2 short reaction beats or pause pivots (e.g., "Wait — look closer.", "Think about that.", "Here is the wild part:") using em-dashes ("—") rather than ellipses ("...") so pauses and reaction sound effects land naturally.
+7. WORD COUNT: 85 to 110 words total (aiming for roughly 35-42 seconds at 150 words per minute).
+8. CLEAN OUTPUT: No stage directions, no [music], no (sound effect), no asterisks. ONLY the spoken words.
 
 Output format must be valid JSON:
 {
@@ -36,8 +37,9 @@ MANDATORY RULES:
 2. THE SECRET / HOW IT WORKS: Explain clearly how the breakthrough, architecture, or hardware works (Mixture of Experts, reasoning tokens, 3nm EUV lithography, TOTP clock math). No boring academic filler.
 3. WHY IT MATTERS: Tell viewers what this changes for developers, tech fans, and the future of AI.
 4. COMPLETE CONCLUSION: Authoritative takeaway line so the story feels 100% finished.
-5. WORD COUNT: 85 to 110 words total (aiming for roughly 35-42 seconds).
-6. CLEAN OUTPUT: No stage directions, no [music], no (sound effect), no asterisks. ONLY the spoken words.
+5. MAN-STYLE VOICE CADENCE & PAUSES: Write like an expressive male tech storyteller — keep spoken beats crisp (8 to 14 words per breath) and include 1-2 natural reaction lines or pause pivots (e.g., "Wait — seriously?", "Here is the wild part:", "Think about that.") using em-dashes ("—") rather than ellipses ("...") so pauses and sound effects pop.
+6. WORD COUNT: 85 to 110 words total (aiming for roughly 35-42 seconds).
+7. CLEAN OUTPUT: No stage directions, no [music], no (sound effect), no asterisks. ONLY the spoken words.
 
 Output format must be valid JSON:
 {
@@ -46,6 +48,27 @@ Output format must be valid JSON:
   "script": "The complete spoken script text without any bracketed notes",
   "tags": ["artificialintelligence", "ai", "deepseek", "chatgpt", "tech", "shorts"],
   "description": "2-sentence compelling YouTube/Instagram description with #Shorts #AI #Tech"
+}
+"""
+
+VIRAL_PROMPT_EXPLAINER = """You are a viral YouTube Shorts and Instagram Reels visual-essay scriptwriter (in the crisp documentary style of Vox).
+Write an ultra-high-retention 35-to-45 second spoken mini-documentary script based on the provided topic.
+
+MANDATORY RULES:
+1. CUT THE INTRO: Never say "Hey guys", "In this video", or "Today we look at". Open immediately with a concrete, surprising fact or number from the topic.
+2. CONCRETE MECHANISM & NUMBERS: Use vivid, verified facts, dates, quantities, and cause-and-effect logistics so every 3-4 second scene has clear visual momentum.
+3. STORY ARC: Hook -> Key Constraint or Turning Point -> How It Was Solved -> Memorable Takeaway.
+4. MAN-STYLE VOICE CADENCE & PAUSES: Write like an expressive male documentary narrator — keep spoken clauses short (8 to 14 words per breath) and include 1-2 crisp reaction beats or pause pivots (e.g., "Wait — how?", "Think about that.", "Turns out, there was a trick:") using em-dashes ("—") rather than ellipses ("...") so pauses and reaction SFX hit cleanly.
+5. WORD COUNT: 85 to 110 words total (roughly 35-42 seconds spoken).
+6. CLEAN OUTPUT: No stage directions, no [music], no (sound effect), no asterisks. ONLY the spoken words.
+
+Output format must be valid JSON:
+{
+  "title": "Crisp 50-char documentary title",
+  "hook": "First 10 words of the script",
+  "script": "The complete spoken script text without any bracketed notes",
+  "tags": ["history", "engineering", "explainer", "documentary", "shorts"],
+  "description": "2-sentence compelling documentary description with #Shorts #Explainer"
 }
 """
 
@@ -218,7 +241,31 @@ Output format must be valid JSON:
 }
 """
 
-GEMINI_MODELS = ["gemini-flash-latest", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-pro-latest", "gemini-flash-lite-latest"]
+VIRAL_HOOK_ARCHETYPES_EXPLAINER = [
+    {
+        "id": 1,
+        "name": "The Impossible Timeline",
+        "pattern_en": "Most megaprojects take years to finish, yet this monumental feat happened in record days.",
+        "pattern_hi": "जहां बड़े प्रोजेक्ट्स बनने में कई साल लग जाते हैं, वहीं यह अजूबा रिकॉर्ड दिनों में तैयार हो गया।",
+        "pattern_hinglish": "Jahan bade projects banne mein saalon lag jaate hain, wahin yeh record kuch hi dino mein ban gaya."
+    },
+    {
+        "id": 2,
+        "name": "The Hidden Logistics Secret",
+        "pattern_en": "Behind every impossible headline is one brilliant logistical trick almost nobody knows about.",
+        "pattern_hi": "हर नामुमकिन दिखने वाली कहानी के पीछे एक ऐसा स्मार्ट तरीका छिपा होता है जिसे बहुत कम लोग जानते हैं।",
+        "pattern_hinglish": "Har impossible story ke peeche ek aisi smart trick chupi hoti hai jise bahut kam log jaante hain."
+    },
+    {
+        "id": 3,
+        "name": "The Concrete Scale Hook",
+        "pattern_en": "Look closely at the numbers behind this breakthrough, because the scale changes everything.",
+        "pattern_hi": "इस कहानी के असली आंकड़ों को ध्यान से देखिए, क्योंकि इसकी रफ्तार सब कुछ बदल देती है।",
+        "pattern_hinglish": "Is story ke real numbers ko dhyan se dekhiye, kyunki iska scale sab kuch badal deta hai."
+    }
+]
+
+GEMINI_MODELS = ["gemini-3.5-flash", "gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.8-flash", "gemini-pro-latest"]
 
 class ScriptWriter:
     def __init__(self):
@@ -241,13 +288,41 @@ class ScriptWriter:
             f"Rotated from Key #{old_idx + 1} to Key #{self.current_idx + 1}. Reason: {reason}"
         )
 
-    def get_hook_archetype(self, category: str, job_id: Optional[int] = None) -> Dict[str, Any]:
+    def _classify_topic(self, article: Dict[str, Any]) -> str:
+        """Routes story into 'ai', 'cyber', or 'explainer' based on category and content."""
+        cat = (article.get("category") or "").lower()
+        text = f"{article.get('title', '')} {article.get('summary', '')}".lower()
+
+        ai_kws = ("ai", "frontier", "llm", "deepseek", "openai", "claude", "gemini", "llama", "nvidia", "blackwell", "chip", "transistor", "wafer")
+        cyber_kws = ("cyber", "pentest", "hack", "exploit", "cve", "vulnerability", "zero-day", "0-day", "spyware", "pegasus", "malware", "ransomware", "breach", "bypass", "phishing", "botnet", "firewall", "sim swap", "authenticator", "totp")
+
+        if any(k in cat for k in ("documentary", "history", "visual essay", "general")):
+            return "explainer"
+        if "ai" in cat or "frontier" in cat or any(re.search(rf"\b{re.escape(k)}\b", text) for k in ai_kws):
+            return "ai"
+        if any(k in text for k in cyber_kws):
+            return "cyber"
+        if article.get("source") == "Custom Owner Prompt" or "prompt" in (article.get("url") or ""):
+            return "explainer"
+        if any(k in cat for k in ("cyber", "pentest", "security")):
+            return "cyber"
+        return "explainer"
+
+    def get_hook_archetype(self, category: str, job_id: Optional[int] = None, article: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """
-        Selects a unique hook archetype from a 10-hook rotating loop (Cycles 1 to 10 perpetually).
+        Selects a unique hook archetype from a rotating loop (Cycles perpetually).
         Ensures consecutive videos never repeat the same hook pattern or intro structure.
         """
-        is_ai = "ai" in category.lower() or "frontier" in category.lower()
-        pool = VIRAL_HOOK_ARCHETYPES_AI if is_ai else VIRAL_HOOK_ARCHETYPES_CYBER
+        topic_kind = self._classify_topic(article) if article else (
+            "ai" if ("ai" in category.lower() or "frontier" in category.lower())
+            else ("explainer" if any(k in category.lower() for k in ("documentary", "history", "general")) else "cyber")
+        )
+        if topic_kind == "ai":
+            pool = VIRAL_HOOK_ARCHETYPES_AI
+        elif topic_kind == "explainer":
+            pool = VIRAL_HOOK_ARCHETYPES_EXPLAINER
+        else:
+            pool = VIRAL_HOOK_ARCHETYPES_CYBER
 
         if job_id is not None:
             try:
@@ -274,8 +349,13 @@ class ScriptWriter:
     ) -> Dict[str, Any]:
         """Calls Gemini API using a specific key with automatic model fallback."""
         cat = article.get("category", "Cybersecurity")
-        is_ai = "ai" in cat.lower() or "frontier" in cat.lower()
-        active_prompt = VIRAL_PROMPT_AI if is_ai else VIRAL_PROMPT_CYBER
+        topic_kind = self._classify_topic(article)
+        if topic_kind == "ai":
+            active_prompt = VIRAL_PROMPT_AI
+        elif topic_kind == "explainer":
+            active_prompt = VIRAL_PROMPT_EXPLAINER
+        else:
+            active_prompt = VIRAL_PROMPT_CYBER
 
         hook_instruction = ""
         if hook_archetype:
@@ -310,7 +390,7 @@ Write the viral short script according to the mandatory rules. Output pure JSON 
         for model in GEMINI_MODELS:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
             try:
-                resp = requests.post(url, json=payload, timeout=25)
+                resp = requests.post(url, json=payload, timeout=15)
                 if resp.status_code == 200:
                     data = resp.json()
                     raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
@@ -330,6 +410,40 @@ Write the viral short script according to the mandatory rules. Output pure JSON 
         """High-retention fallback scriptwriter when no API key is available or all keys exhausted."""
         title = article["title"].strip()
         category = article.get("category", "Cybersecurity")
+        topic_kind = self._classify_topic(article)
+
+        if topic_kind == "explainer":
+            if "empire state" in title.lower() and "410" in title.lower():
+                full_script = (
+                    "In 1930, Manhattan had zero street space to store steel, yet builders finished the 102-story Empire State Building in just 410 days. "
+                    "Here is how they pulled it off. Instead of stockpiling materials, engineers created a just-in-time railway and truck pipeline from Pennsylvania mills straight to the cranes. "
+                    "Steel beams arrived warm from the foundry, got riveted within hours, and pushed the frame up four and a half floors every week. "
+                    "Over 3,400 workers ran synchronized shifts like a vertical factory, beating the schedule and opening on May 1, 1931."
+                )
+                return {
+                    "title": "How the Empire State Building Went Up in 410 Days",
+                    "hook": "In 1930, Manhattan had zero street space to store steel",
+                    "script": full_script,
+                    "tags": ["empirestatebuilding", "architecture", "history", "engineering", "shorts"],
+                    "description": "How 3,400 workers and just-in-time Pennsylvania steel erected the 102-story Empire State Building in 410 days. #Shorts #History",
+                    "key_used": "Built-in Documentary Explainer Engine"
+                }
+
+            hook = f"{hook_archetype['pattern_en']}" if hook_archetype else f"Here is the surprising story behind {title[:55]}."
+            body = (
+                f"To understand {title[:55]}, you have to look at the constraints nobody saw at first. "
+                f"Rather than following slow traditional methods, planners redesigned the workflow from the ground up with strict daily milestones. "
+                f"Each stage locked tightly into the next, cutting delays and multiplying speed without sacrificing precision. "
+                f"That is why {title[:45]} remains one of the sharpest examples of execution in modern history."
+            )
+            return {
+                "title": title[:55],
+                "hook": hook,
+                "script": f"{hook} {body}".strip(),
+                "tags": ["explainer", "history", "engineering", "documentary", "shorts"],
+                "description": f"Visual essay breakdown on {title}. Subscribe to The Spy for more concise deep dives! #Shorts #Explainer",
+                "key_used": f"Built-in Procedural Explainer Generator (Hook #{hook_archetype['id'] if hook_archetype else 1})"
+            }
 
         if article.get("source") == "Custom Owner Prompt" or "prompt" in article.get("url", ""):
             hook = f"{hook_archetype['pattern_en']} Here is the truth about {title[:50]}." if hook_archetype else f"Here is the shocking truth about {title[:55]} that everyone is talking about."
@@ -409,8 +523,13 @@ Write the viral short script according to the mandatory rules. Output pure JSON 
         import config
         url = f"{config.FREELLMAPI_BASE_URL}/chat/completions"
         cat = article.get("category", "Cybersecurity")
-        is_ai = "ai" in cat.lower() or "frontier" in cat.lower()
-        active_prompt = VIRAL_PROMPT_AI if is_ai else VIRAL_PROMPT_CYBER
+        topic_kind = self._classify_topic(article)
+        if topic_kind == "ai":
+            active_prompt = VIRAL_PROMPT_AI
+        elif topic_kind == "explainer":
+            active_prompt = VIRAL_PROMPT_EXPLAINER
+        else:
+            active_prompt = VIRAL_PROMPT_CYBER
 
         hook_instruction = ""
         if hook_archetype:
@@ -463,7 +582,7 @@ Write the viral short script according to the mandatory rules. Output pure JSON 
         4. Procedural high-retention tech engine (guarantees zero-failure uptime)
         """
         cat = article.get("category", "Cybersecurity")
-        hook_archetype = self.get_hook_archetype(cat, job_id)
+        hook_archetype = self.get_hook_archetype(cat, job_id, article=article)
         db.log("INFO", "ScriptWriter", f"Generating script for: '{article['title'][:50]}' (Using Hook #{hook_archetype['id']}: {hook_archetype['name']})")
 
         # 1. FreeLLMAPI Unified Gateway
@@ -515,13 +634,13 @@ Write the viral short script according to the mandatory rules. Output pure JSON 
         Guaranteed zero-failure failover.
         """
         cat = article.get("category", "Cybersecurity")
-        hook_archetype = self.get_hook_archetype(cat, job_id)
+        topic_kind = self._classify_topic(article)
+        hook_archetype = self.get_hook_archetype(cat, job_id, article=article)
         db.log(
             "INFO",
             "ScriptWriter",
             f"Generating Hindi Voiceover & Hinglish Subtitles for Instagram Reels (Hook #{hook_archetype['id']}: {hook_archetype['name']})..."
         )
-        
         if article.get("source_type") == "podcast":
             podcast_persons = article.get("podcast_channel") or article.get("source") or "is podcast"
             prompt = f"""You are a top viral Indian creator (like alex.cyberx / The Spy) turning a powerful podcast moment into a high-retention Instagram Reel & YouTube Short.
@@ -534,7 +653,8 @@ Rules:
    - Start directly with a punchy curiosity question or hook matching the podcast topic (do NOT add unrelated hacking/cybersecurity intros unless the podcast is about cybersecurity).
    - Reference {podcast_persons} naturally.
    - Use colloquial creator phrasing: "सुनो", "देखो", "लेकिन सच यह है".
-   - Keep everyday English nouns in clear Hinglish/Hindi flow (corporate, culture, talent, podcast, system, growth, AI, mindset).
+   - CRITICAL NUMBER RULE: ALL numbers, counts, years, percentages, currencies, and multipliers MUST be written in ENGLISH words so the TTS speaks numbers in English.
+   - Keep everyday English nouns cleanly (AI, GPU, chip, system, startup, cloud).
    - Conclude cleanly with: "ऐसे ही हाई-वैल्यू पॉडकास्ट ब्रेकडाउन के लिए The Spy को फॉलो करें।"
 2. 'hinglish_subtitles': The EXACT SAME spoken sentences written in Roman/Latin script (Hinglish) word-for-word so kinetic captions sync cleanly.
 
@@ -552,28 +672,40 @@ Output pure JSON only:
   "caption": "Compelling Hinglish caption crediting {podcast_persons} with #Podcast #Shorts #Reels #TheSpy"
 }}"""
         else:
-            prompt = f"""You are a top viral Indian cybersecurity creator (like alex.cyberx) producing high-retention Instagram Reels and YouTube Shorts.
-Your signature voice style is punchy, conversational, and speaks directly to the viewer in modern colloquial Hinglish (e.g. "Fake account bana ke...", "Agar tum sochte ho...", "Suno, cyber cell tum tak kaise pahunchti hai:").
+            creator_role = (
+                "a top viral Indian documentary & visual-essay storyteller (like Vox)"
+                if topic_kind == "explainer"
+                else "a top viral Indian cybersecurity creator (like alex.cyberx)"
+            )
+            closing_cta = (
+                "Aisi hi gripping stories ke liye The Spy ko follow karein."
+                if topic_kind == "explainer"
+                else "Cyber threats se safe rehne ke liye The Spy ko follow karein."
+            )
+            prompt = f"""You are {creator_role} producing high-retention Instagram Reels and YouTube Shorts.
+Your signature voice style is punchy, conversational, and speaks directly to the viewer in modern colloquial Hinglish.
 
-Convert this tech short script into authentic spoken Hindi & kinetic Hinglish subtitles:
+Convert this short script into authentic spoken Hindi & kinetic Hinglish subtitles:
 
 MANDATORY ROTATING HOOK (MUST be the opening sentence):
 Hindi Hook (Opening): "{hook_archetype['pattern_hi']}"
 Hinglish Hook (Opening): "{hook_archetype['pattern_hinglish']}"
 
 Rules:
-1. 'hindi_speech': Natural, conversational spoken Hindi written in Devanagari for text-to-speech voiceover.
-   - Start directly with the Hindi Hook above or natural variation.
-   - Use colloquial creator phrasing: "Suno", "Dekho", "Agar aap sochte ho ki...", "Lekin sach yeh hai...".
-   - Keep everyday tech terms in English parlance (hackers, server, login, bypass, root access, exploit, firewall, IP address, patch).
-   - Fast, engaging flow without boring academic filler.
-   - Conclude with actionable safety advice and "Cyber threats se safe rehne ke liye The Spy ko follow karein."
-2. 'hinglish_subtitles': The EXACT SAME spoken sentences, but written in Roman/Latin script (Hinglish) word-for-word.
-   - Must match the spoken words 100% so subtitles sync cleanly.
-   - Start directly with the Hinglish Hook above.
+1. 'hindi_speech': Natural, conversational male creator spoken Hindi written in Devanagari for text-to-speech voiceover.
+   - Use masculine Hindi verb/speaker tone naturally where needed ("सोचो ज़रा —", "सुनो —", "लेकिन असली राज़ यह है:").
+   - Start directly with the Hindi Hook above or a tight natural adaptation matching the topic.
+   - ONE-BREATH CADENCE & PAUSES: Keep each Hindi sentence/clause crisp (8 to 14 words max per breath) and include 1-2 short reaction beats & dramatic pauses using em-dashes ("—") or colons (":") — NEVER write raw ellipses ("...") in spoken text.
+   - CRITICAL NUMBER RULE: ALL numbers, counts, years, percentages, currencies, and multipliers MUST be written in ENGLISH words (e.g., "four hundred ten", "one hundred two", "five percent", "fifty million", "six hundred billion", "nineteen thirty", "ten times", "two factor") so the TTS speaks every number in English — NEVER use Hindi number words like "पचास", "लाख", "करोड़", "साढ़े चार", "दस गुना", and NEVER leave raw digits inside Devanagari.
+   - Keep familiar English terms crisp and natural (write standalone acronyms cleanly like "AI", "API", "JSON", "FFmpeg").
+   - Conclude cleanly with "{closing_cta}"
+2. 'hinglish_subtitles': The EXACT SAME spoken sentences, written in Roman/Latin script (Hinglish) word-for-word.
+   - Must match the spoken meaning 100% so subtitles sync cleanly.
+   - Use English numeric format/words (e.g., "410", "50 million", "5%", "10x") — never Hindi number words like "lakho", "crore", "saadhe chaar", "guna".
+   - Start directly with a matching Hinglish Hook.
 Example:
-hindi_speech: "एक छोटी सी भूल ने पचास मिलियन बैंक खातों को लीक कर दिया। हैकर्स ने सीधे डेटाबेस पर अटैक किया।"
-hinglish_subtitles: "Ek choti si bhool ne 50 million bank accounts ko leak kar diya. Hackers ne seedhe database par attack kiya."
+hindi_speech: "एक छोटी सी भूल ने fifty million बैंक खातों को लीक कर दिया। हैकर्स ने सिर्फ five percent टाइम में अटैक किया।"
+hinglish_subtitles: "Ek choti si bhool ne 50 million bank accounts ko leak kar diya. Hackers ne sirf 5% time mein attack kiya."
 
 English Script:
 {english_script.get('script', '')}
@@ -586,7 +718,7 @@ Output pure JSON only:
   "hook": "{hook_archetype['pattern_hinglish'][:50]}",
   "hindi_speech": "Spoken text in Devanagari Hindi starting with the hook",
   "hinglish_subtitles": "Matching spoken text in Latin Hinglish starting with the hook",
-  "caption": "Compelling Hinglish Instagram caption with #CyberSecurity #Hacking #Shorts #Tech #Reels"
+  "caption": "Compelling Hinglish Instagram caption with #Shorts #Reels"
 }}"""
 
         # 1. Attempt with FreeLLMAPI if active
@@ -625,7 +757,7 @@ Output pure JSON only:
                         "generationConfig": {"temperature": 0.7, "responseMimeType": "application/json"}
                     }
                     try:
-                        resp = requests.post(url, json=payload, timeout=25)
+                        resp = requests.post(url, json=payload, timeout=15)
                         if resp.status_code == 200:
                             data = resp.json()
                             raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
@@ -644,18 +776,51 @@ Output pure JSON only:
         hook_hi = hook_archetype["pattern_hi"]
         hook_hinglish = hook_archetype["pattern_hinglish"]
 
+        if topic_kind == "explainer":
+            if "empire state" in title.lower() and "410" in title.lower():
+                return {
+                    "title": "Empire State Building in 410 Days #Shorts #Reels",
+                    "hook": "1930 mein Manhattan mein steel rakhne ki jagah nahi thi",
+                    "hindi_speech": (
+                        "nineteen thirty में मैनहट्टन की सड़क पर स्टील रखने की जगह तक नहीं थी, फिर भी one hundred two मंजिला एम्पायर स्टेट बिल्डिंग सिर्फ four hundred ten दिनों में खड़ी हो गई। "
+                        "सुनो — इसके पीछे कमाल का जस्ट-इन-टाइम लॉजिस्टिक्स था। पेंसिल्वेनिया की मिलों से ट्रेन और ट्रक सीधे क्रेन तक गरम स्टील पहुंचाते थे। "
+                        "three thousand four hundred मज़दूरों ने हर हफ्ते four point five मंजिलें तैयार कीं और वक्त से पहले इमारत खोल दी। ऐसी ही कमाल की कहानियों के लिए The Spy को फॉलो करें।"
+                    ),
+                    "hinglish_subtitles": (
+                        "1930 mein Manhattan ki sadak par steel rakhne ki jagah tak nahi thi, phir bhi 102 floor Empire State Building sirf 410 dino mein khadi ho gayi. "
+                        "Suno — iske peeche kamaal ka just-in-time logistics tha. Pennsylvania ki mills se train aur truck seedhe crane tak garam steel pahunchate the. "
+                        "3,400 workers ne har hafte 4.5 floors taiyar kiye aur waqt se pehle building khol di. Aisi hi kamaal ki stories ke liye The Spy ko follow karein."
+                    ),
+                    "caption": "How the Empire State Building went up in 410 days! #History #Engineering #Shorts #Reels"
+                }
+            return {
+                "title": f"{title[:42]} #Shorts #Reels",
+                "hook": hook_hinglish[:50],
+                "hindi_speech": (
+                    f"{hook_hi} सुनो — आज हम समझ रहे हैं {title[:45]} के पीछे का असली राज़। "
+                    f"लेकिन कमाल की बात यह है: सटीक प्लानिंग और तेज़ लॉजिस्टिक्स ने इस पूरे मिशन को रिकॉर्ड वक्त में मुमकिन बनाया। "
+                    f"ऐसी ही शानदार कहानियों के लिए The Spy को फॉलो करें।"
+                ),
+                "hinglish_subtitles": (
+                    f"{hook_hinglish} Suno — aaj hum samajh rahe hain {title[:45]} ke peeche ka asli raaz. "
+                    f"Lekin kamaal ki baat yeh hai: sateek planning aur tez logistics ne is poore mission ko record waqt mein mumkin banaya. "
+                    f"Aisi hi shaandar stories ke liye The Spy ko follow karein."
+                ),
+                "caption": f"{title} breakdown! #Explainer #History #Shorts #Reels"
+            }
+
         if article.get("source") == "Custom Owner Prompt" or "prompt" in article.get("url", ""):
             hindi_speech = (
-                f"{hook_hi} आज हम बात कर रहे हैं {title[:45]} के बारे में। "
-                f"साइबर एक्सपर्ट्स और एथिकल हैकर्स ने इसके खतरनाक इनफिल्ट्रेशन और अटैक वेक्टर्स का खुलासा किया है। "
-                f"अटैकर्स नए लूपहोल्स का फायदा उठाकर डेटा और प्राइवेसी को बड़ा नुकसान पहुंचा सकते हैं। "
-                f"साइबर खतरों से सुरक्षित रहने के लिए The Spy को फॉलो करें और अपने सिस्टम्स को हमेशा अपडेट रखें।"
+                f"{hook_hi} सुनो — आज हम बात कर रहे हैं {title[:45]} के बारे में। "
+                f"सोचो ज़रा, साइबर एक्सपर्ट्स और एथिकल हैकर्स ने इसके खतरनाक अटैक वेक्टर्स का खुलासा किया है। "
+                f"लेकिन असली राज़ यह है: अटैकर्स नए लूपहोल्स से डेटा और प्राइवेसी को बड़ा नुकसान पहुंचा सकते हैं। "
+                f"साइबर खतरों से सुरक्षित रहने के लिए The Spy को फॉलो करें और सिस्टम्स हमेशा अपडेट रखें।"
             )
             hinglish_subtitles = (
-                f"{hook_hinglish} Aaj hum baat kar rahe hain {title[:45]} ke baare mein. "
-                f"Cyber experts aur ethical hackers ne iske dangerous infiltration attack vectors ka khulasa kiya hai. "
-                f"Attackers naye loopholes ka fayda uthakar data aur privacy ko bada nuksan pahuncha sakte hain. "
-                f"Cyber threats se safe rehne ke liye The Spy ko follow karein aur apne systems ko update rakhein."
+                f"{hook_hinglish} Suno — aaj hum baat kar rahe hain {title[:45]} ke baare mein. "
+                f"Socho zara, cyber experts aur ethical hackers ne iske dangerous attack vectors ka khulasa kiya hai. "
+                f"Lekin asli raaz yeh hai: attackers naye loopholes se data aur privacy ko bada nuksan pahuncha sakte hain. "
+                f"Cyber threats se safe rehne ke liye The Spy ko follow karein aur systems update rakhein."
             )
             return {
                 "title": f"🚨 {title[:40]} Breakdown! #Shorts #Reels",
@@ -694,14 +859,14 @@ Output pure JSON only:
 
         if "ai" in article.get("category", "").lower() or "frontier" in article.get("category", "").lower():
             hindi_speech = (
-                f"{hook_hi} हम बात कर रहे हैं {clean_title} के बारे में जिसने सिलिकॉन वैली को हिला कर रख दिया है। "
-                f"रिसर्चर्स ने ऐसा आर्किटेक्चर तैयार किया है जो पुराने सभी मॉडल्स को पीछे छोड़ रहा है। "
-                f"कम लागत और ज्यादा एक्यूरेसी के साथ यह टेक्नोलॉजी एआई के भविष्य को पूरी तरह से बदल रही है। "
-                f"डेली एआई अपडेट्स और टेक ब्रेकडाउन के लिए The Spy को जरूर फॉलो करें।"
+                f"{hook_hi} सुनो — {clean_title} ने पूरी सिलिकॉन वैली को हिला कर रख दिया है। "
+                f"लेकिन असली राज़ यह है: रिसर्चर्स ने ऐसा आर्किटेक्चर तैयार किया है जो पुराने सभी मॉडल्स को पीछे छोड़ रहा है। "
+                f"कम लागत और तेज़ एक्यूरेसी के साथ यह टेक्नोलॉजी AI के भविष्य को बदल रही है। "
+                f"डेली AI अपडेट्स और टेक ब्रेकडाउन के लिए The Spy को जरूर फॉलो करें।"
             )
             hinglish_subtitles = (
-                f"{hook_hinglish} Hum baat kar rahe hain {clean_title} ke baare mein jisne Silicon Valley ko hila kar rakh diya hai. "
-                f"Researchers ne aisa architecture launch kiya hai jo puraane sabhi models ko peeche chhod raha hai. "
+                f"{hook_hinglish} Suno — {clean_title} ne puri Silicon Valley ko hila kar rakh diya hai. "
+                f"Lekin asli raaz yeh hai: researchers ne aisa architecture launch kiya hai jo puraane sabhi models ko peeche chhod raha hai. "
                 f"Kam cost aur high accuracy ke sath yeh technology AI ke future ko badal rahi hai. "
                 f"Daily AI updates aur tech breakdowns ke liye The Spy ko zaroor follow karein."
             )
@@ -714,15 +879,15 @@ Output pure JSON only:
             }
 
         hindi_speech = (
-            f"{hook_hi} हमलावर सिर्फ एक क्राफ्टेड रिक्वेस्ट भेजकर बिना किसी पासवर्ड के पूरे सर्वर का रूट एडमिन कंट्रोल हासिल कर रहे हैं। "
-            f"यह खतरनाक बग सीधे तौर पर {clean_title} और बड़े प्रोडक्शन सर्वर्स को टारगेट कर रहा है। "
-            f"अगर आप यह सिस्टम चलाते हैं, तो तुरंत ऑफिशियल सिक्योरिटी पैच और फायरवॉल रूल्स अपडेट करें, इससे पहले कि आपका डेटा कंप्रोमाइज हो जाए। "
+            f"{hook_hi} सोचो ज़रा — हमलावर सिर्फ एक क्राफ्टेड रिक्वेस्ट से पूरे सर्वर का एडमिन कंट्रोल ले रहे हैं। "
+            f"यह खतरनाक बग सीधे {clean_title} और बड़े प्रोडक्शन सर्वर्स को टारगेट कर रहा है। "
+            f"लेकिन असली राज़ यह है: अगर आप यह सिस्टम चलाते हैं, तो तुरंत सिक्योरिटी पैच और फायरवॉल रूल्स अपडेट करें। "
             f"डेली साइबर थ्रेट्स से सुरक्षित रहने के लिए The Spy को फॉलो करें।"
         )
         hinglish_subtitles = (
-            f"{hook_hinglish} Attackers sirf ek crafted request bhejkar bina kisi password ke pure server ka root admin control le rahe hain. "
+            f"{hook_hinglish} Socho zara — attackers sirf ek crafted request se pure server ka admin control le rahe hain. "
             f"Yeh dangerous loophole seedhe {clean_title} aur production servers ko target kar raha hai. "
-            f"Agar aap yeh systems run karte hain, toh turant official security patch aur firewall rules apply karein, isse pehle ki aapka data compromise ho jaye. "
+            f"Lekin asli raaz yeh hai: agar aap yeh systems run karte hain, toh turant security patch aur firewall rules update karein. "
             f"Daily cyber threats se safe rehne ke liye The Spy ko follow karein."
         )
 

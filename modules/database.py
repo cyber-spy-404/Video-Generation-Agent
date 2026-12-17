@@ -254,6 +254,28 @@ class Database:
             row = cursor.fetchone()
             return row[0] if row else 0
 
+    def get_daily_video_slot(self, job_id: int) -> Optional[int]:
+        """
+        Returns the 0-based ordinal slot of `job_id` among non-failed videos created on the same day
+        (0 = 1st video of the day, 1 = 2nd video of the day, ...), or None if no matching DB row exists.
+        """
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT created_at FROM videos WHERE id = ?", (job_id,))
+            row = cursor.fetchone()
+            if not row or not row["created_at"]:
+                return None
+            day_prefix = str(row["created_at"])[:10]
+            cursor.execute(
+                """
+                SELECT COUNT(*) FROM videos
+                WHERE created_at LIKE ? AND id < ? AND (status IS NULL OR status NOT IN ('error', 'failed'))
+                """,
+                (f"{day_prefix}%", job_id),
+            )
+            cnt_row = cursor.fetchone()
+            return int(cnt_row[0]) if cnt_row else 0
+
     def get_stats(self) -> Dict[str, int]:
         with self.get_connection() as conn:
             cursor = conn.cursor()

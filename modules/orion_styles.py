@@ -195,7 +195,7 @@ class OrionStyleRenderer:
         clean_timings: List[Dict[str, Any]] = []
         for wt in (word_timings or []):
             w_txt = str(wt.get("word", "")).strip()
-            if not w_txt or w_txt in ("[Music]", "[Applause]", ">>"):
+            if not w_txt or w_txt.lower() in ("[music]", "[applause]", "[laughter]", ">>"):
                 continue
             st = max(0.0, float(wt.get("start", 0.0)))
             en = max(st + 0.06, float(wt.get("end", st + 0.25)))

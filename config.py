@@ -59,11 +59,28 @@ INSTAGRAM_FB_POST_TIMES_IST_RAW = os.getenv("INSTAGRAM_FB_POST_TIMES_IST", "13:0
 INSTAGRAM_FB_POST_TIMES_IST = [t.strip() for t in INSTAGRAM_FB_POST_TIMES_IST_RAW.split(",") if t.strip()]
 INSTAGRAM_FB_SCHEDULE_MODE = os.getenv("INSTAGRAM_FB_SCHEDULE_MODE", "immediate").lower()  # "immediate" (direct live) or "scheduled" (IST peak slots)
 
-# Voice & Typography Dynamic Rotation (Rotates voices, fonts & neon accents daily & per video)
+# Voice, Visual Style & Typography Dynamic Rotation
+# VIDEO_STYLE: "daily_alternating" (rotates vox_collage -> explainer -> zack_3d -> saas_launch), or fixed style / "custom:<slug>"
+VIDEO_STYLE = os.getenv("VIDEO_STYLE", "daily_alternating").strip().lower()
+VIDEO_FPS = int(os.getenv("VIDEO_FPS", "30"))
+ENABLE_AI_IMAGE_PLATES = os.getenv("ENABLE_AI_IMAGE_PLATES", "auto").strip().lower()
 ROTATE_STYLES = os.getenv("ROTATE_STYLES", "true").lower() in ("true", "1", "yes")
 VOICE_NAME = os.getenv("VOICE_NAME", "hi-IN-MadhurNeural")
 VOICE_RATE = os.getenv("VOICE_RATE", "+20%")
 VOICE_PITCH = os.getenv("VOICE_PITCH", "+0Hz")
+AUDIO_PACING_PROFILE = os.getenv("AUDIO_PACING_PROFILE", "auto").strip().lower()
+VOICE_TONE_MODE = os.getenv("VOICE_TONE_MODE", "uniform").strip().lower()       # "uniform" | "expressive"
+SOUND_EFFECTS_MODE = os.getenv("SOUND_EFFECTS_MODE", "clean").strip().lower()   # "clean" | "bed_only" | "cinematic"
+
+# VoiceStudio Local Speech Backend (https://github.com/debpalash/VoiceStudio)
+VOICE_PROVIDER = os.getenv("VOICE_PROVIDER", "auto").strip().lower()  # "auto" | "voicestudio" | "edgetts"
+VOICESTUDIO_URL = os.getenv("VOICESTUDIO_URL", "http://127.0.0.1:3900").strip().rstrip("/")
+VOICESTUDIO_API_KEY = os.getenv("VOICESTUDIO_API_KEY", "").strip()
+VOICESTUDIO_MODEL = os.getenv("VOICESTUDIO_MODEL", "omnivoice").strip()
+VOICESTUDIO_VOICE = os.getenv("VOICESTUDIO_VOICE", "Indian Male Narrator").strip()
+VOICESTUDIO_HINDI_VOICE = os.getenv("VOICESTUDIO_HINDI_VOICE", "Indian Male Narrator").strip()
+VOICESTUDIO_TIMEOUT_SEC = int(os.getenv("VOICESTUDIO_TIMEOUT_SEC", "300"))
+VOICESTUDIO_AUTO_START = os.getenv("VOICESTUDIO_AUTO_START", "true").lower() in ("true", "1", "yes")
 
 # Content Topics
 TARGET_TOPICS_RAW = os.getenv("TARGET_TOPICS", "Cybersecurity,Web Penetration Testing,Zero-Day Exploits,Bug Bounty,Tech News")

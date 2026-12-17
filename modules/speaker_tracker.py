@@ -63,25 +63,29 @@ class SpeakerTracker:
 
     @classmethod
     def _analyze_frame_salience(cls, img: Image.Image) -> List[float]:
-        """Returns 16 horizontal bins of face/upper-body presence across the upper-mid frame."""
+        """Returns 16 horizontal bins of face/upper-head presence across the frame."""
         px = img.load()
         bins = [0.0] * 16
         bin_w = cls.SAMPLE_W // 16
-        y0, y1 = int(cls.SAMPLE_H * 0.12), int(cls.SAMPLE_H * 0.68)
+        y0 = int(cls.SAMPLE_H * 0.10)
+        y_head_end = int(cls.SAMPLE_H * 0.52)
+        y1 = int(cls.SAMPLE_H * 0.66)
 
         for b in range(16):
             x0 = b * bin_w
             x1 = x0 + bin_w
             score = 0.0
             for y in range(y0, y1, 2):
+                # Emphasize the upper head/face band; downweight lower torso & gesturing hands
+                band_mult = 1.0 if y < y_head_end else 0.20
                 for x in range(x0, x1, 2):
                     r, g, bl = px[x, y]
-                    # Skin-tone weight (strongest indicator of a person's face/hands)
+                    # Skin-tone weight (strongest indicator of a speaker's face)
                     if r > 75 and g > 40 and bl > 20 and r > g and r > bl and (r - g) > 10:
-                        score += 3.0
-                    # General subject contrast against dark podcast sets
-                    elif (r + g + bl) > 130:
-                        score += 0.35
+                        score += 3.5 * band_mult
+                    # Mild subject contrast against dark podcast sets
+                    elif (r + g + bl) > 140:
+                        score += 0.20 * band_mult
             bins[b] = score
         return bins
 
@@ -196,8 +200,13 @@ class SpeakerTracker:
             is_two_shot = (left_sal > 20.0 and right_sal > 20.0 and (avg_sal[7] + avg_sal[8]) < 0.7 * min(left_sal, right_sal))
 
             if not is_two_shot:
-                # Single speaker or dominant subject in this shot: lock onto weighted salience centroid
-                weights = [avg_sal[j] + 0.5 * sum(motion_seq[k][j] for k in range(a, b)) / (b - a) for j in range(16)]
+                # Single speaker or dominant subject in this shot: threshold ambient set glow so the crop locks cleanly onto the face core
+                raw_weights = [
+                    avg_sal[j] + 0.35 * sum(motion_seq[k][j] for k in range(a, b)) / max(1, b - a)
+                    for j in range(16)
+                ]
+                max_w = max(raw_weights) if raw_weights else 0.0
+                weights = [max(0.0, w - 0.30 * max_w) for w in raw_weights]
                 total_w = sum(weights)
                 if total_w > 0:
                     centroid_bin = sum((j + 0.5) * weights[j] for j in range(16)) / total_w

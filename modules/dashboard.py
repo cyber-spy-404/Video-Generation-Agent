@@ -1,4 +1,5 @@
 import os
+import re
 import asyncio
 from pathlib import Path
 from fastapi import FastAPI, Request, BackgroundTasks, HTTPException
@@ -9,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 import config
 from config import (
     BASE_DIR,
+    ENV_PATH,
     VIDEOS_DIR,
     MAX_VIDEOS_PER_DAY,
     YOUTUBE_POST_TIMES_UTC,
@@ -23,8 +25,11 @@ from modules.database import db
 from modules.pipeline import pipeline
 from modules.researcher import researcher
 from modules.sheets_sync import sheets_sync
+from modules.style_rotator import style_rotator, VALID_VIDEO_STYLES
+from modules.style_analyzer import style_analyzer
 from modules.timing_manager import timing_manager
 from modules.telegram_agent import telegram_agent
+from modules.voicestudio_client import voicestudio_client, voicestudio_server
 
 app = FastAPI(title="CyberShorts AI VPS Mission Control", version="2.0.0")
 
@@ -62,8 +67,14 @@ async def dashboard_home(request: Request):
             "instagram_slots_ist": INSTAGRAM_FB_POST_TIMES_IST,
             "instagram_mode": INSTAGRAM_FB_SCHEDULE_MODE,
             "rotate_styles": ROTATE_STYLES,
+            "video_style": style_rotator.get_video_style(),
+            "learned_styles": style_analyzer.load_learned_styles(),
             "freellmapi_enabled": FREELLMAPI_ENABLED,
-            "target_topics": TARGET_TOPICS
+            "target_topics": TARGET_TOPICS,
+            "voice_provider": os.getenv("VOICE_PROVIDER") or config.VOICE_PROVIDER,
+            "voice_tone_mode": os.getenv("VOICE_TONE_MODE") or config.VOICE_TONE_MODE,
+            "sound_effects_mode": os.getenv("SOUND_EFFECTS_MODE") or config.SOUND_EFFECTS_MODE,
+            "voice_studio": {**voicestudio_client.probe_status(timeout=0.6), **voicestudio_server.get_status()},
         }
     }
 
@@ -76,7 +87,8 @@ async def dashboard_home(request: Request):
             "logs": logs,
             "sheet_url": sheet_url,
             "state": system_state
-        }
+        },
+        headers={"Cache-Control": "no-store"},
     )
 
 @app.post("/api/run-now")
@@ -113,7 +125,7 @@ async def create_prompt_api(request: Request, background_tasks: BackgroundTasks)
         return JSONResponse({"status": "error", "message": "Please enter a valid topic or prompt."}, status_code=400)
 
     # Launch background generation
-    background_tasks.add_task(pipeline.create_video_from_prompt, prompt=prompt_text, bypass_daily_cap=True)
+    background_tasks.add_task(pipeline.create_video_from_prompt, prompt=prompt_text, bypass_daily_cap=True, category=category)
     db.log("INFO", "WebDashboard", f"Custom video creation requested from Web UI: '{prompt_text}' ({category})")
 
     return JSONResponse({
@@ -141,6 +153,13 @@ async def analyze_podcast_api(request: Request):
     if not youtube_url:
         return JSONResponse({"status": "error", "message": "Please paste a valid YouTube podcast URL."}, status_code=400)
 
+    from modules.podcast_extractor import podcast_extractor
+    if not start_time and not end_time:
+        t_off = podcast_extractor.extract_start_seconds(youtube_url)
+        if t_off is not None and t_off > 0:
+            start_time = podcast_extractor.format_timestamp(t_off)
+            end_time = podcast_extractor.format_timestamp(t_off + 50.0)
+
     try:
         result = await asyncio.to_thread(
             pipeline.analyze_youtube_podcast,
@@ -161,7 +180,7 @@ async def analyze_podcast_api(request: Request):
 async def generate_podcast_shorts_api(request: Request, background_tasks: BackgroundTasks):
     """
     Generates 1-5 vertical 9:16 Shorts from a YouTube podcast URL (or selected highlights)
-    using CyberShorts' dynamic tonal voiceover (hi-IN-MadhurNeural / English) and Cyber 3D / HUD video style.
+    with OrionEdits motion styles, speaker tracking, or Cyber 3D HUD layouts.
     """
     try:
         body = await request.json()
@@ -178,7 +197,7 @@ async def generate_podcast_shorts_api(request: Request, background_tasks: Backgr
 
     clip_count = max(1, min(5, int(body.get("clip_count") or 1)))
     language_mode = (body.get("language_mode") or "dual").strip()
-    visual_style = (body.get("visual_style") or "split_cyber_pip").strip()
+    visual_style = (body.get("visual_style") or "orion_billboard").strip()
     audio_mode = (body.get("audio_mode") or "original_podcast_audio").strip()
     style_preset = (body.get("style_preset") or "auto").strip()
     orion_color = (body.get("orion_color") or "").strip() or None
@@ -186,6 +205,11 @@ async def generate_podcast_shorts_api(request: Request, background_tasks: Backgr
     focus_topic = (body.get("focus_topic") or "").strip()
     start_time = (body.get("start_time") or "").strip()
     end_time = (body.get("end_time") or "").strip()
+    if youtube_url and not start_time and not end_time:
+        t_off = podcast_extractor.extract_start_seconds(youtube_url)
+        if t_off is not None and t_off > 0:
+            start_time = podcast_extractor.format_timestamp(t_off)
+            end_time = podcast_extractor.format_timestamp(t_off + 50.0)
     selected_highlights = body.get("selected_highlights")
     podcast_meta = body.get("podcast_meta")
     auto_publish = bool(body.get("auto_publish", False))
@@ -225,7 +249,6 @@ async def generate_podcast_shorts_api(request: Request, background_tasks: Backgr
 @app.get("/api/styles")
 async def list_styles_api():
     """Returns all available visual layouts, OrionEdits styles, audio modes, and theme presets."""
-    from modules.style_rotator import style_rotator
     from modules.orion_styles import ORION_STYLE_CATALOG
     return JSONResponse({
         "orion_styles": [
@@ -242,12 +265,70 @@ async def list_styles_api():
             {"id": "cyber_3d", "name": "Pure Cyber 3D & HUD (No Video Clip)"},
         ],
         "audio_modes": [
-            {"id": "ai_voiceover", "name": "AI Viral Voiceover (hi-IN-MadhurNeural / Tonal)"},
+            {"id": "ai_voiceover", "name": "AI Viral Voiceover (VoiceStudio / EdgeTTS)"},
             {"id": "original_podcast_audio", "name": "Original Podcast Persons Voices + Kinetic Subs"},
             {"id": "hybrid_commentary", "name": "Hybrid: AI Tonal Hook + Original Podcast Voices"},
         ],
         "theme_presets": style_rotator.list_presets(),
     })
+
+@app.post("/api/video-style")
+async def set_video_style_api(request: Request):
+    """Switches the global video aesthetic ('daily_alternating', 'vox_collage', 'explainer', 'zack_3d', 'saas_launch', 'dark_cyber', or custom:<slug>) and persists to .env."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    requested = (body.get("video_style") or "").strip().lower()
+    if requested in ("alternating", "daily", "vox_and_explainer", "split", "all_4"):
+        requested = "daily_alternating"
+    try:
+        active = style_rotator.set_video_style(requested)
+    except ValueError as err:
+        return JSONResponse({"status": "error", "message": str(err)}, status_code=400)
+
+    if ENV_PATH.exists():
+        try:
+            content = ENV_PATH.read_text(encoding="utf-8")
+            if re.search(r"^VIDEO_STYLE=.*$", content, flags=re.MULTILINE):
+                content = re.sub(r"^VIDEO_STYLE=.*$", f"VIDEO_STYLE={active}", content, flags=re.MULTILINE)
+            else:
+                content = content.rstrip() + f"\nVIDEO_STYLE={active}\n"
+            ENV_PATH.write_text(content, encoding="utf-8")
+        except Exception as env_err:
+            db.log("WARNING", "WebDashboard", f"Could not persist VIDEO_STYLE to .env: {env_err}")
+
+    db.log("INFO", "WebDashboard", f"Global video style updated to: {active}")
+    msg = (
+        "Daily alternating mode active: cycles Vox Collage -> Explainer -> Zack 3D -> SaaS Launch across daily videos."
+        if active == "daily_alternating"
+        else f"All future videos will now render in {active.replace('custom:', '').replace('_', ' ').title()} style."
+    )
+    return JSONResponse({
+        "status": "success",
+        "video_style": active,
+        "message": msg
+    })
+
+@app.post("/api/analyze-style")
+async def analyze_reference_style_api(request: Request):
+    """Analyzes a reference video file or URL, generates STYLE_BIBLE_<slug>.md, and saves it as a reusable learned style."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    source = (body.get("source") or "").strip()
+    slug = (body.get("slug") or "custom_reference").strip()
+    base_style = (body.get("base_style") or "").strip() or None
+    if not source:
+        return JSONResponse({"status": "error", "message": "Provide a valid local video path or URL in 'source'."}, status_code=400)
+    try:
+        profile = style_analyzer.analyze_reference_video(source=source, style_slug=slug, base_style_override=base_style)
+        return JSONResponse({"status": "success", "profile": profile})
+    except Exception as err:
+        return JSONResponse({"status": "error", "message": str(err)}, status_code=400)
 
 @app.post("/api/toggle-pause")
 async def toggle_pause_api():
@@ -273,8 +354,170 @@ async def get_system_state_api():
         "completed_categories": completed_categories,
         "has_ai": any("ai" in c.lower() or "frontier" in c.lower() for c in completed_categories),
         "has_cyber": any("cyber" in c.lower() or "offensive" in c.lower() or "pentest" in c.lower() for c in completed_categories),
+        "video_style": style_rotator.get_video_style(),
+        "voice_provider": os.getenv("VOICE_PROVIDER") or config.VOICE_PROVIDER,
+        "voice_tone_mode": os.getenv("VOICE_TONE_MODE") or config.VOICE_TONE_MODE,
+        "sound_effects_mode": os.getenv("SOUND_EFFECTS_MODE") or config.SOUND_EFFECTS_MODE,
+        "voice_studio": {**voicestudio_client.probe_status(timeout=0.6), **voicestudio_server.get_status()},
         "schedule": schedule_data,
         "stats": db.get_stats()
+    })
+
+@app.get("/api/voice-studio/status")
+async def get_voicestudio_status_api():
+    """Returns live VoiceStudio REST server health, headless runtime status, hardware/engine, and available voices."""
+    return JSONResponse({**voicestudio_client.probe_status(timeout=1.5), **voicestudio_server.get_status()})
+
+@app.post("/api/voice-studio/setup")
+async def setup_voicestudio_api(wait: bool = False):
+    """Bootstraps headless VoiceStudio Python 3.11 runtime on this host in background."""
+    res = voicestudio_server.install_runtime(wait=wait)
+    status_code = 200 if res.get("setup_state") != "failed" else 400
+    return JSONResponse({
+        "status": "success" if status_code == 200 else "error",
+        **res,
+        "voice_studio": {**voicestudio_client.probe_status(timeout=0.8), **voicestudio_server.get_status()},
+    }, status_code=status_code)
+
+@app.post("/api/voice-studio/start")
+async def start_voicestudio_api(wait: bool = False):
+    """Starts headless VoiceStudio (:3900), or triggers background runtime setup if not yet installed."""
+    res = voicestudio_server.start_server(wait_ready=wait, timeout=45.0)
+    if res.get("needs_setup"):
+        setup_res = voicestudio_server.install_runtime(wait=False)
+        ok = setup_res.get("setup_state") != "failed"
+        return JSONResponse({
+            "status": "success" if ok else "error",
+            "started": False,
+            "installing": ok,
+            "needs_setup": True,
+            **setup_res,
+            "url": voicestudio_client.base_url,
+            "voice_studio": {**voicestudio_client.probe_status(timeout=0.8), **voicestudio_server.get_status()},
+        }, status_code=200 if ok else 400)
+    status_code = 200 if (res.get("started") or res.get("already_running")) else 400
+    return JSONResponse({
+        "status": "success" if status_code == 200 else "error",
+        **res,
+        "voice_studio": {**voicestudio_client.probe_status(timeout=1.0), **voicestudio_server.get_status()},
+    }, status_code=status_code)
+
+@app.post("/api/voice-studio/stop")
+async def stop_voicestudio_api():
+    """Stops the managed headless VoiceStudio Python Web Service."""
+    res = voicestudio_server.stop_server()
+    return JSONResponse({
+        "status": "success",
+        **res,
+        "voice_studio": {**voicestudio_client.probe_status(timeout=0.8), **voicestudio_server.get_status()},
+    })
+
+@app.get("/api/voice-studio/models")
+async def list_voicestudio_models_api():
+    """Lists VoiceStudio TTS catalog, download status, disk headroom, and license requirements."""
+    catalog = voicestudio_client.list_tts_models(timeout=8.0)
+    status_code = 200 if catalog.get("ok") else 503
+    return JSONResponse({
+        "status": "success" if status_code == 200 else "error",
+        **catalog,
+        "voice_studio": {**voicestudio_client.probe_status(timeout=0.8), **voicestudio_server.get_status()},
+    }, status_code=status_code)
+
+@app.post("/api/voice-studio/models/install")
+async def install_voicestudio_model_api(request: Request):
+    """Proxies explicit model license acceptance + download request to headless VoiceStudio (:3900)."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    repo_id = str(body.get("repo_id") or "").strip()
+    accept_license = bool(body.get("accept_license", False))
+    engine = body.get("engine")
+    if not repo_id:
+        return JSONResponse({"status": "error", "error": "repo_id is required."}, status_code=400)
+
+    res = voicestudio_client.install_model(
+        repo_id=repo_id,
+        accept_license=accept_license,
+        engine=str(engine).strip() if engine else None,
+    )
+    ok = bool(res.get("started") or res.get("already_installed"))
+    if ok and res.get("engine"):
+        eng = str(res["engine"]).strip()
+        os.environ["VOICESTUDIO_MODEL"] = eng
+        config.VOICESTUDIO_MODEL = eng
+    status_code = 200 if ok else (403 if res.get("license_required") else 400)
+    return JSONResponse({
+        "status": "success" if ok else "error",
+        **res,
+        "voice_studio": {**voicestudio_client.probe_status(timeout=0.8, force_refresh=True), **voicestudio_server.get_status()},
+    }, status_code=status_code)
+
+@app.post("/api/voice-studio/config")
+async def set_voicestudio_config_api(request: Request):
+    """Updates VOICE_PROVIDER, VOICE_TONE_MODE, SOUND_EFFECTS_MODE, and optional model/voice settings."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    updates = {}
+    if "voice_provider" in body:
+        prov = str(body.get("voice_provider") or "").strip().lower()
+        if prov not in ("auto", "voicestudio", "edgetts"):
+            return JSONResponse({"status": "error", "message": "voice_provider must be auto, voicestudio, or edgetts"}, status_code=400)
+        os.environ["VOICE_PROVIDER"] = prov
+        config.VOICE_PROVIDER = prov
+        updates["VOICE_PROVIDER"] = prov
+    if "voice_tone_mode" in body:
+        t_mode = str(body.get("voice_tone_mode") or "").strip().lower()
+        if t_mode not in ("uniform", "expressive"):
+            return JSONResponse({"status": "error", "message": "voice_tone_mode must be uniform or expressive"}, status_code=400)
+        os.environ["VOICE_TONE_MODE"] = t_mode
+        config.VOICE_TONE_MODE = t_mode
+        updates["VOICE_TONE_MODE"] = t_mode
+    if "sound_effects_mode" in body:
+        s_mode = str(body.get("sound_effects_mode") or "").strip().lower()
+        if s_mode not in ("clean", "bed_only", "cinematic"):
+            return JSONResponse({"status": "error", "message": "sound_effects_mode must be clean, bed_only, or cinematic"}, status_code=400)
+        os.environ["SOUND_EFFECTS_MODE"] = s_mode
+        config.SOUND_EFFECTS_MODE = s_mode
+        updates["SOUND_EFFECTS_MODE"] = s_mode
+    for key, env_name in (("model", "VOICESTUDIO_MODEL"), ("voice", "VOICESTUDIO_VOICE"), ("hindi_voice", "VOICESTUDIO_HINDI_VOICE"), ("url", "VOICESTUDIO_URL")):
+        if key in body and body[key] is not None:
+            val = str(body[key]).strip()
+            if key == "url":
+                val = val.rstrip("/")
+            os.environ[env_name] = val
+            setattr(config, env_name, val)
+            updates[env_name] = val
+
+    if ENV_PATH.exists() and updates:
+        try:
+            content = ENV_PATH.read_text(encoding="utf-8")
+            for k, v in updates.items():
+                if re.search(rf"^{re.escape(k)}=.*$", content, flags=re.MULTILINE):
+                    content = re.sub(rf"^{re.escape(k)}=.*$", f"{k}={v}", content, flags=re.MULTILINE)
+                else:
+                    content = content.rstrip() + f"\n{k}={v}\n"
+            ENV_PATH.write_text(content, encoding="utf-8")
+        except Exception as env_err:
+            db.log("WARNING", "WebDashboard", f"Could not persist VoiceStudio config to .env: {env_err}")
+
+    db.log("INFO", "WebDashboard", f"Voice provider configuration updated: {updates}")
+    return JSONResponse({"status": "success", "updates": updates, "voice_studio": {**voicestudio_client.probe_status(timeout=1.0), **voicestudio_server.get_status()}})
+
+@app.post("/api/voice-studio/lock")
+async def lock_voicestudio_profile_api():
+    """Locks active Designed VoiceStudio profile onto a reference take so voice identity never drifts across sentences."""
+    locked_id = voicestudio_client.ensure_designed_indian_profile(voicestudio_client.voice, lock_voice=True)
+    status = voicestudio_client.probe_status(timeout=1.5, force_refresh=True)
+    ok = bool(status.get("profile_locked"))
+    return JSONResponse({
+        "status": "success" if ok else "pending",
+        "profile_id": locked_id,
+        "profile_locked": ok,
+        "voice_studio": {**status, **voicestudio_server.get_status()},
     })
 
 @app.get("/api/video/{job_id}/stream")

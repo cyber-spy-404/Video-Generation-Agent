@@ -8,6 +8,9 @@ The following existing DOM elements and JavaScript triggers MUST be 100% preserv
 - Table headers & data columns: ID, Date, Headline/Title, Status, Cloud Storage, YouTube Short, Instagram, Facebook Reel
 
 ## 2. New Management Capabilities & Elements to Introduce
+- **YouTube Podcast-to-Shorts Studio (`#podcast-panel`, `#podcast-form`, `#input-podcast-url`, `#btn-paste-podcast`, `#podcast-url-status`, `#btn-analyze-podcast`, `#btn-create-podcast`, `#select-podcast-clips`, `#select-podcast-style`, `#select-podcast-audio-mode`, `#podcast-advanced-options`, `#select-podcast-language`, `#select-podcast-theme`, `#input-podcast-persons`, `#input-podcast-focus`, `#input-podcast-range`, `#chk-podcast-autopublish`, `#podcast-analysis-result`, `#podcast-highlights-grid`)**:
+  - Dedicated hero paste bar with clipboard paste trigger, live URL & `?t=` timestamp validation (`16m26s` / `986s`), `orion_billboard` + `original_podcast_audio` + `1 Short` focused defaults, shimmer loading skeletons during analysis, and progressive disclosure drawer for optional tweaks.
+  - Also detects pasted YouTube links inside `#input-prompt` and routes directly into Podcast-to-Shorts production.
 - **Prompt Creator Studio (`#prompt-form`, `#input-prompt`, `#select-category`, `#btn-create-prompt`)**:
   - Live on-demand video creation directly from the web interface.
   - Category selector: Frontier AI (`ai`), Offensive Cybersecurity (`cyber`), General Tech.
@@ -24,6 +27,9 @@ The following existing DOM elements and JavaScript triggers MUST be 100% preserv
   - Details panel showing Hook, Script, Duration, Voice Persona, and quick copy buttons.
 - **System Settings Drawer / Modal (`#modal-settings`, `#btn-open-settings`)**:
   - Quick inspection of active timings, keys, voice rotation, and topics.
+- **VoiceStudio & Unified Audio Controls (`#select-voice-provider`, `#select-voice-tone-mode`, `#select-sound-mode`, `#badge-voicestudio`, `#btn-voicestudio-power`, `#btn-voicestudio-models`, `#link-voicestudio-ui`, `#modal-voicestudio-models`)**:
+  - Persists `VOICE_PROVIDER`, `VOICE_TONE_MODE` (`uniform` default = locked single speaker & uniform speed/tone; `expressive` opt-in), and `SOUND_EFFECTS_MODE` (`clean` default = voice only without mixed SFX/drone; `bed_only`; `cinematic`) via `/api/voice-studio/config` and shows profile lock status (`🔒`).
+  - Remote VoiceStudio Model Manager modal (`#modal-voicestudio-models`) proxies catalog, explicit license acceptance, and model installation over port `5934`.
 - **Enhanced Log Telemetry (`#log-filter-all`, `#log-filter-error`, `#log-filter-info`, `#btn-copy-logs`, `#btn-clear-terminal`)**:
   - Real-time log stream filtering and copy action.
 

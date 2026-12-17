@@ -27,6 +27,10 @@ def test_url_and_time_parsing():
     assert podcast_extractor.parse_time_range("12:30-18:45") == (750.0, 1125.0)
     assert podcast_extractor.format_timestamp(750) == "12:30"
     assert podcast_extractor.format_timestamp(3723) == "01:02:03"
+    assert podcast_extractor.extract_start_seconds("https://youtu.be/w-9tTQZm1Zk?t=986") == 986.0
+    assert podcast_extractor.extract_start_seconds("https://www.youtube.com/watch?v=w-9tTQZm1Zk&t=16m26s") == 986.0
+    assert podcast_extractor.extract_start_seconds("https://youtu.be/w-9tTQZm1Zk#t=1h2m3s") == 3723.0
+    assert podcast_extractor.extract_start_seconds("https://youtu.be/w-9tTQZm1Zk") is None
     print("[+] URL & timestamp parsing passed!")
 
 
@@ -220,11 +224,14 @@ def test_dashboard_podcast_endpoints():
         "podcast-panel",
         "podcast-form",
         "input-podcast-url",
+        "btn-paste-podcast",
+        "podcast-url-status",
         "btn-analyze-podcast",
         "btn-create-podcast",
         "select-podcast-clips",
         "select-podcast-language",
         "select-podcast-style",
+        "podcast-advanced-options",
         "modal-btn-download",
         "modal-edition-tabs"
     ]:
@@ -269,13 +276,15 @@ def test_dashboard_podcast_endpoints():
             }
         ]
     }
-    with patch("modules.pipeline.pipeline.analyze_youtube_podcast", return_value=mock_analysis):
-        r_ok = client.post("/api/podcast/analyze", json={"url": "https://youtu.be/dQw4w9WgXcQ", "clip_count": 1})
+    with patch("modules.pipeline.pipeline.analyze_youtube_podcast", return_value=mock_analysis) as m_ana:
+        r_ok = client.post("/api/podcast/analyze", json={"url": "https://youtu.be/dQw4w9WgXcQ?t=120", "clip_count": 1})
         assert r_ok.status_code == 200
         body = r_ok.json()
         assert body["status"] == "success"
         assert body["podcast"]["title"] == "Sample AI Podcast Episode"
         assert len(body["highlights"]) == 1
+        assert m_ana.call_args.kwargs["start_time"] == "02:00"
+        assert m_ana.call_args.kwargs["end_time"] == "02:50"
 
     with patch("modules.pipeline.pipeline.create_shorts_from_podcast", return_value=[]):
         r_gen = client.post("/api/podcast/generate", json={

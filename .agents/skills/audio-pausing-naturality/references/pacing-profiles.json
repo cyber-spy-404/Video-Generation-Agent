@@ -1,0 +1,50 @@
+{
+  "contract": "pacing-profile@1",
+  "profiles": {
+    "sns-short": {
+      "target_keep_silence_ms": 90,
+      "max_keep_silence_ms": 180,
+      "pad_before_speech_ms": 30,
+      "pad_after_speech_ms": 60,
+      "trim_leading_max_ms": 40,
+      "trim_trailing_max_ms": 70,
+      "flag_long_pause_above_ms": 500,
+      "micro_fade_ms": 3,
+      "max_words_per_beat": 12,
+      "duck_amount_db": 12.0,
+      "duck_threshold_db": -26.0,
+      "duck_attack_ms": 20.0,
+      "duck_release_ms": 320.0
+    },
+    "youtube-talk": {
+      "target_keep_silence_ms": 220,
+      "max_keep_silence_ms": 360,
+      "pad_before_speech_ms": 55,
+      "pad_after_speech_ms": 115,
+      "trim_leading_max_ms": 50,
+      "trim_trailing_max_ms": 120,
+      "flag_long_pause_above_ms": 900,
+      "micro_fade_ms": 4,
+      "max_words_per_beat": 14,
+      "duck_amount_db": 12.0,
+      "duck_threshold_db": -26.0,
+      "duck_attack_ms": 20.0,
+      "duck_release_ms": 380.0
+    },
+    "podcast-natural": {
+      "target_keep_silence_ms": 420,
+      "max_keep_silence_ms": 780,
+      "pad_before_speech_ms": 120,
+      "pad_after_speech_ms": 200,
+      "trim_leading_max_ms": 100,
+      "trim_trailing_max_ms": 240,
+      "flag_long_pause_above_ms": 1600,
+      "micro_fade_ms": 5,
+      "max_words_per_beat": 16,
+      "duck_amount_db": 14.0,
+      "duck_threshold_db": -28.0,
+      "duck_attack_ms": 25.0,
+      "duck_release_ms": 450.0
+    }
+  }
+}
