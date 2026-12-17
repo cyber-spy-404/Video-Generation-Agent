@@ -108,6 +108,11 @@ def main():
     parser = argparse.ArgumentParser(description="CyberShorts AI - Autonomous VPS Video Automation Engine")
     parser.add_argument("--now", action="store_true", help="Run one full generation cycle right now and exit")
     parser.add_argument("--prompt", type=str, help="Generate a video on a custom topic/prompt and publish today")
+    parser.add_argument("--podcast", type=str, help="YouTube podcast URL to convert into viral 9:16 Shorts")
+    parser.add_argument("--clips", type=int, default=1, help="Number of Shorts to generate from a podcast (1-5)")
+    parser.add_argument("--lang", type=str, default="dual", choices=["dual", "hinglish", "english"], help="Voice language mode for podcast shorts")
+    parser.add_argument("--style", type=str, default="split_cyber_pip", help="Visual style (e.g. orion_billboard, orion_layercut, orion_spiral, orion_wine, orion_aurora, split_cyber_pip, dual_speaker_stack, cyber_3d)")
+    parser.add_argument("--audio-mode", type=str, default="original_podcast_audio", choices=["original_podcast_audio", "ai_voiceover", "hybrid_commentary"], help="Audio source mode (default keeps exact original podcast speaker voice)")
     parser.add_argument("--scrape", action="store_true", help="Scrape trending Tech/Cybersecurity feeds and exit")
     parser.add_argument("--test-all", action="store_true", help="Run diagnostics on all engine components")
     parser.add_argument("--daemon", action="store_true", default=True, help="Run background scheduler & web dashboard (default)")
@@ -117,6 +122,21 @@ def main():
     print("======================================================================")
     print("⚡ CYBERSHORTS AI: VPS AUTONOMOUS VIDEO PRODUCTION ENGINE")
     print("======================================================================")
+
+    if args.podcast:
+        print(f"[*] Podcast-to-Shorts requested: {args.podcast} (clips={args.clips}, lang={args.lang}, style={args.style}, audio={args.audio_mode})")
+        results = pipeline.create_shorts_from_podcast(
+            youtube_url=args.podcast,
+            clip_count=args.clips,
+            language_mode=args.lang,
+            visual_style=args.style,
+            audio_mode=args.audio_mode,
+            auto_publish=False
+        )
+        print(f"[+] Completed {len(results)} Podcast Short(s).")
+        for r in results:
+            print(f"  - Job #{r.get('id')}: {r.get('title')} -> {r.get('video_path')}")
+        return
 
     if args.prompt:
         print(f"[*] Custom prompt requested: \"{args.prompt}\"")

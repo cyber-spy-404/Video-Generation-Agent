@@ -3,11 +3,20 @@ import json
 import httplib2
 from pathlib import Path
 from typing import Dict, Any, Optional
-from googleapiclient.discovery import build
-from googleapiclient.http import MediaFileUpload
-from google_auth_oauthlib.flow import InstalledAppFlow
-from google.auth.transport.requests import Request
-from google.oauth2.credentials import Credentials
+try:
+    from googleapiclient.discovery import build
+    from googleapiclient.http import MediaFileUpload
+    from google_auth_oauthlib.flow import InstalledAppFlow
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+    GOOGLE_CLIENT_AVAILABLE = True
+except Exception:
+    build = None
+    MediaFileUpload = None
+    InstalledAppFlow = None
+    Request = None
+    Credentials = None
+    GOOGLE_CLIENT_AVAILABLE = False
 
 from config import (
     BASE_DIR,

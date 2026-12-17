@@ -89,7 +89,24 @@ class SubtitleEngine:
         - Supports dynamic theme colors (Yellow, Cyan, Neon Green, Orange, Magenta, Gold)
         """
         ass_path = self.output_dir / f"subs_{job_id}.ass"
-        phrases = self.group_words_into_phrases(word_timings, words_per_phrase=3)
+        # Normalize and clamp word_timings so events are strictly sequential and non-overlapping
+        clean_timings: List[Dict[str, Any]] = []
+        for wt in (word_timings or []):
+            w_txt = str(wt.get("word", "")).strip()
+            if not w_txt or w_txt in ("[Music]", "[Applause]", ">>"):
+                continue
+            st = max(0.0, float(wt.get("start", 0.0)))
+            en = max(st + 0.06, float(wt.get("end", st + 0.25)))
+            clean_timings.append({"word": w_txt, "start": round(st, 3), "end": round(en, 3)})
+
+        clean_timings.sort(key=lambda x: x["start"])
+        for i in range(len(clean_timings) - 1):
+            if clean_timings[i]["end"] > clean_timings[i + 1]["start"]:
+                clean_timings[i]["end"] = round(max(clean_timings[i]["start"] + 0.05, clean_timings[i + 1]["start"]), 3)
+                if clean_timings[i + 1]["start"] < clean_timings[i]["end"]:
+                    clean_timings[i + 1]["start"] = clean_timings[i]["end"]
+
+        phrases = self.group_words_into_phrases(clean_timings, words_per_phrase=3)
 
         # Normalize highlight color format
         clean_highlight = highlight_color.strip()
@@ -102,7 +119,7 @@ class SubtitleEngine:
         ass_header = f"""[Script Info]
 Title: Viral AI Tech Shorts Subtitles
 ScriptType: v4.00+
-WrapStyle: 0
+WrapStyle: 2
 ScaledBorderAndShadow: yes
 YCbCr Matrix: None
 PlayResX: 1080
@@ -116,12 +133,16 @@ Style: ViralHighlight,{font_name},{font_size},&H00FFFFFF,{clean_highlight},&H000
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
         events = []
-        # Generate word-by-word highlights
+        last_end_sec = 0.0
+        # Generate strictly non-overlapping word-by-word highlights
         for phrase in phrases:
             words = phrase["words"]
             for current_idx, current_word in enumerate(words):
-                start_str = format_ass_time(current_word["start"])
-                end_str = format_ass_time(current_word["end"])
+                s_val = max(last_end_sec, float(current_word["start"]))
+                e_val = max(s_val + 0.06, float(current_word["end"]))
+                last_end_sec = e_val
+                start_str = format_ass_time(s_val)
+                end_str = format_ass_time(e_val)
 
                 # Build styled text where the active word is themed color
                 styled_parts = []

@@ -89,6 +89,7 @@ class TelegramAIAgent:
                 "👋 *CyberShorts AI Mission Control Online!*\n\n"
                 "I am your 24/7 video production assistant. Here is what I can do:\n"
                 "• *'make video on <topic>'* or `/prompt <topic>` — Generate on your custom topic & publish today\n"
+                "• *'/podcast <youtube_url>'* — Turn any YouTube podcast into viral 9:16 Shorts in The Spy style\n"
                 "• *'post now'* or `/post` — Scrape trending tech news & publish a new short\n"
                 "• *'status'* or `/status` — View daily stats & scheduler state\n"
                 "• *'don't post'* or `/pause` — Pause auto-publishing to YouTube & Instagram\n"
@@ -276,6 +277,46 @@ class TelegramAIAgent:
                     self.send_message(f"⚠️ *Manual publish worker exception for Job #{jid}:* {ex}")
 
             threading.Thread(target=manual_pub_worker, args=(job_id, platform), daemon=True).start()
+            return
+
+        # 4E. YouTube Podcast Link to Shorts ("/podcast <url>", "podcast <url>")
+        pod_match = re.match(r"^(?:/podcast|podcast)\s+(https?://\S+)(?:\s+(\d+))?", text.strip(), re.IGNORECASE)
+        if pod_match:
+            pod_url = pod_match.group(1).strip()
+            clips_n = max(1, min(5, int(pod_match.group(2) or 1)))
+            self.send_message(
+                f"🎙️ *Podcast-to-Shorts Initiated!*\n\n"
+                f"• *Link:* {pod_url}\n"
+                f"• *Shorts Count:* {clips_n}\n"
+                f"• *Voice:* `hi-IN-MadhurNeural` (+20% Tonal) + English Edition\n"
+                f"• *Video Style:* 9:16 Cyber 3D HUD & Kinetic Subtitles\n\n"
+                f"_Mining viral moments and rendering now..._"
+            )
+
+            def pod_worker(u: str, n: int):
+                import os
+                from modules.pipeline import pipeline
+                try:
+                    results = pipeline.create_shorts_from_podcast(
+                        u,
+                        clip_count=n,
+                        language_mode="dual",
+                        visual_style="split_cyber_pip",
+                        audio_mode="original_podcast_audio",
+                        auto_publish=True
+                    )
+                    if results:
+                        for r in results:
+                            self.send_message(f"✅ *Podcast Short #{r.get('id')} Ready:* {r.get('title')}")
+                            vp = r.get("ig_video_path") or r.get("video_path") or ""
+                            if vp and os.path.exists(vp):
+                                self.send_video_preview(vp, f"🎙️ {r.get('title')}")
+                    else:
+                        self.send_message("⚠️ Could not generate Shorts from that podcast link. Check dashboard logs.")
+                except Exception as ex:
+                    self.send_message(f"⚠️ Podcast-to-Shorts error: {ex}")
+
+            threading.Thread(target=pod_worker, args=(pod_url, clips_n), daemon=True).start()
             return
 
         # 5. Custom Topic / Prompt Creation ("make video on <topic>", "/prompt <topic>", "/create <topic>")

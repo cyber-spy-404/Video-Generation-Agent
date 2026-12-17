@@ -458,6 +458,160 @@
       color: #34d399;
     }
 
+    .toast-banner-error {
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #f87171;
+    }
+
+    /* =====================================================================
+       YOUTUBE PODCAST-TO-SHORTS STUDIO
+       ===================================================================== */
+    .podcast-panel {
+      background: var(--color-surface-elevated);
+      border: 1px solid rgba(232, 121, 249, 0.38);
+      border-radius: var(--radius-card);
+      padding: var(--space-6);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      box-shadow: 0 8px 32px rgba(232, 121, 249, 0.08);
+      position: relative;
+    }
+
+    .podcast-options-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+      gap: var(--space-3);
+    }
+
+    .option-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .option-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--color-text-secondary);
+    }
+
+    .podcast-meta-bar {
+      display: flex;
+      align-items: center;
+      gap: var(--space-4);
+      padding: var(--space-3) var(--space-4);
+      background: var(--color-surface-base);
+      border: 1px solid var(--color-border-subtle);
+      border-radius: var(--radius-md);
+      flex-wrap: wrap;
+    }
+
+    .podcast-thumb {
+      width: 112px;
+      height: 63px;
+      border-radius: var(--radius-sm);
+      object-fit: cover;
+      border: 1px solid var(--color-border-subtle);
+      flex-shrink: 0;
+    }
+
+    .podcast-meta-info {
+      flex: 1;
+      min-width: 220px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .highlights-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: var(--space-3);
+      margin-top: var(--space-2);
+    }
+
+    .highlight-card {
+      background: var(--color-surface-card);
+      border: 1px solid var(--color-border-subtle);
+      border-radius: var(--radius-md);
+      padding: var(--space-4);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      transition: border-color var(--motion-fast), transform var(--motion-fast);
+    }
+
+    .highlight-card.selected {
+      border-color: rgba(0, 229, 255, 0.45);
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.08);
+    }
+
+    .highlight-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+    }
+
+    .score-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: rgba(16, 185, 129, 0.15);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+
+    .time-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: var(--radius-sm);
+      background: rgba(232, 121, 249, 0.14);
+      color: var(--color-brand-purple);
+      border: 1px solid rgba(232, 121, 249, 0.3);
+    }
+
+    .btn-podcast {
+      background: linear-gradient(135deg, #e879f9 0%, #00e5ff 100%);
+      color: #050811;
+      font-weight: 700;
+      box-shadow: 0 4px 16px rgba(232, 121, 249, 0.25);
+    }
+    .btn-podcast:hover {
+      filter: brightness(1.08);
+    }
+
+    .edition-tabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .edition-tab {
+      flex: 1;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: var(--radius-sm);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--color-border-subtle);
+      color: var(--color-text-secondary);
+      cursor: pointer;
+      transition: all var(--motion-fast);
+    }
+
+    .edition-tab.active {
+      background: rgba(0, 229, 255, 0.16);
+      border-color: rgba(0, 229, 255, 0.45);
+      color: var(--color-brand-cyan);
+    }
+
     /* =====================================================================
        BUTTONS & CONTROL AFFORDANCES
        ===================================================================== */
@@ -1004,6 +1158,154 @@
   <!-- Main View -->
   <main class="main-content">
 
+    <!-- 0. YouTube Podcast Link to Shorts Generator (Signature Voice & Video Style) -->
+    <section id="podcast-panel" class="podcast-panel" aria-label="YouTube Podcast to Shorts Studio">
+      <div class="creator-header">
+        <div class="creator-title-group">
+          <h2>🎙️ YouTube Podcast-to-Shorts Generator <span class="badge" style="background: rgba(232, 121, 249, 0.15); color: #e879f9; border: 1px solid rgba(232, 121, 249, 0.35);">ORIGINAL VOICE &amp; VIRAL EDITING</span></h2>
+          <p>Paste any YouTube podcast link (English or Hindi) to extract the best viral moments, cut the actual scenes keeping the speakers' exact original voice, and edit with OrionEdits / Cyber 3D styles &amp; synced captions.</p>
+        </div>
+      </div>
+
+      <form id="podcast-form" class="creator-form" onsubmit="event.preventDefault(); generatePodcastShorts();">
+        <div class="input-row">
+          <div class="input-field-group">
+            <input
+              type="url"
+              id="input-podcast-url"
+              class="input-text"
+              placeholder="Paste YouTube podcast link (e.g. https://www.youtube.com/watch?v=... or https://youtu.be/...)"
+              required
+              aria-label="YouTube Podcast URL"
+            />
+          </div>
+
+          <button type="button" id="btn-analyze-podcast" class="btn btn-secondary" onclick="analyzePodcastLink()">
+            🔍 Analyze Highlights
+          </button>
+
+          <button type="submit" id="btn-create-podcast" class="btn btn-podcast">
+            ⚡ Generate Podcast Shorts
+          </button>
+        </div>
+
+        <div class="podcast-options-grid">
+          <div class="option-group">
+            <label class="option-label" for="select-podcast-clips">Shorts Count</label>
+            <select id="select-podcast-clips" class="select-dropdown" style="min-width: 0;">
+              <option value="1">1 Short (Top Viral Clip)</option>
+              <option value="2">2 Shorts</option>
+              <option value="3" selected>3 Shorts (Viral Pack)</option>
+              <option value="5">5 Shorts (Deep Pack)</option>
+            </select>
+          </div>
+
+          <div class="option-group">
+            <label class="option-label" for="select-podcast-language">Voice &amp; Language Style</label>
+            <select id="select-podcast-language" class="select-dropdown" style="min-width: 0;">
+              <option value="dual" selected>🔥 Dual (EN + Hinglish MadhurNeural)</option>
+              <option value="hinglish">🇮🇳 Hinglish Signature (MadhurNeural +20%)</option>
+              <option value="english">🌐 English Studio (Dynamic Tonal)</option>
+            </select>
+          </div>
+
+          <div class="option-group">
+            <label class="option-label" for="select-podcast-style">Video Visual Style (Persons + Motion GFX)</label>
+            <select id="select-podcast-style" class="select-dropdown" style="min-width: 0;" onchange="syncOrionColorOptions()">
+              <optgroup label="🔥 OrionEdits Styles (Podcast Persons)">
+                <option value="orion_billboard">🎬 Billboard (Giant Neon Word + Head-Locked)</option>
+                <option value="orion_layercut">🧩 Layercut (Layered Motion GFX &amp; Charts)</option>
+                <option value="orion_spiral">🌀 Spiral (Violet/Lime Glass Ribbon + Cards)</option>
+                <option value="orion_wine">🍷 Wine (Wine Studio, Trend Line &amp; Gold Orb)</option>
+                <option value="orion_aurora">✨ Aurora (Gold Karaoke, Pull Quotes &amp; Timeline)</option>
+              </optgroup>
+              <optgroup label="🎙️ Podcast Persons + Cyber 3D Layouts">
+                <option value="split_cyber_pip" selected>⚡ Split-Screen: Podcast Persons + Cyber 3D</option>
+                <option value="dual_speaker_stack">👥 2-Person Vertical Stack (Host + Guest)</option>
+                <option value="floating_pip_3d">📺 Floating Speaker Cam PiP + Full Cyber 3D</option>
+                <option value="cinema_blur_fill">🎞️ Cinema Widescreen Persons (Blur-Fill)</option>
+                <option value="podcast_clip">📱 Full-Screen 9:16 Person Focus + Kinetic Subs</option>
+                <option value="noir_podcast">🖤 Noir Monochrome 9:16 Podcast Persons</option>
+              </optgroup>
+              <optgroup label="⚡ Signature Procedural">
+                <option value="cyber_3d">🤖 Pure Cyber 3D &amp; HUD (The Spy Signature)</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <div class="option-group">
+            <label class="option-label" for="select-podcast-audio-mode">Audio &amp; Speaker Voice Mode</label>
+            <select id="select-podcast-audio-mode" class="select-dropdown" style="min-width: 0;">
+              <option value="original_podcast_audio" selected>🗣️ Original Podcast Voice (Uncut Real Speakers - Default)</option>
+              <option value="hybrid_commentary">⚡ Hybrid: AI Hook + Original Podcast Voice</option>
+              <option value="ai_voiceover">🎙️ AI Dubbed Voiceover (MadhurNeural / Tonal)</option>
+            </select>
+          </div>
+
+          <div class="option-group">
+            <label class="option-label" for="select-podcast-theme">Color Accent &amp; Typography</label>
+            <select id="select-podcast-theme" class="select-dropdown" style="min-width: 0;">
+              <option value="auto" selected>🔄 Auto-Rotate / Style Default</option>
+              <option value="alex_cyberx_lavender">💜 Alex.Cyberx Electric Lavender</option>
+              <option value="cyber_yellow_impact">🟡 Gold / Electric Yellow Impact</option>
+              <option value="neon_cyan_anton">🔵 Neon Cyan / Blue Anton</option>
+              <option value="matrix_green_bebas">🟢 Matrix Green / Lime Bebas</option>
+              <option value="podcast_gold_executive">🟠 Executive Amber Gold</option>
+              <option value="crimson_podcast_breaking">🔴 Crimson / Wine Red Alert</option>
+              <option value="noir_stealth_white">⚪ Silver / Noir Minimalist</option>
+            </select>
+          </div>
+
+          <div class="option-group">
+            <label class="option-label" for="input-podcast-persons">Podcast Persons / Guests</label>
+            <input type="text" id="input-podcast-persons" class="input-text" style="padding: 10px 12px;" placeholder="Auto-detected or type e.g. Host &amp; Guest" />
+          </div>
+
+          <div class="option-group">
+            <label class="option-label" for="input-podcast-focus">Focus Topic (Optional)</label>
+            <input type="text" id="input-podcast-focus" class="input-text" style="padding: 10px 12px;" placeholder="e.g. AI agents, cybersecurity, startup" />
+          </div>
+
+          <div class="option-group">
+            <label class="option-label" for="input-podcast-range">Time Window (Optional)</label>
+            <input type="text" id="input-podcast-range" class="input-text tabular" style="padding: 10px 12px;" placeholder="e.g. 12:30-28:00" />
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3);">
+          <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-secondary); cursor: pointer;">
+            <input type="checkbox" id="chk-podcast-autopublish" style="accent-color: var(--color-brand-cyan); width: 16px; height: 16px;" />
+            <span>Auto-publish immediately to configured socials (leave unchecked to preview &amp; download first)</span>
+          </label>
+          <span style="font-size: 12px; color: var(--color-text-muted);">Supports standard, live, and youtu.be podcast links</span>
+        </div>
+
+        <div id="toast-podcast" class="toast-banner toast-banner-success" role="status" aria-live="polite">
+          <span id="toast-podcast-text"></span>
+        </div>
+      </form>
+
+      <!-- Analyzed Podcast Preview & Selectable Highlights -->
+      <div id="podcast-analysis-result" style="display: none; flex-direction: column; gap: var(--space-3);">
+        <div class="podcast-meta-bar">
+          <img id="podcast-meta-thumb" class="podcast-thumb" src="" alt="Podcast thumbnail" />
+          <div class="podcast-meta-info">
+            <div id="podcast-meta-title" style="font-weight: 700; font-size: 15px;">--</div>
+            <div style="font-size: 12px; color: var(--color-text-secondary); display: flex; gap: 10px; flex-wrap: wrap;">
+              <span>🎙️ <strong id="podcast-meta-channel">--</strong></span>
+              <span>⏱️ <span id="podcast-meta-duration" class="tabular">--:--</span></span>
+              <span>📝 <span id="podcast-meta-source">--</span></span>
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary" onclick="generateSelectedHighlights()">
+            🚀 Render Selected Highlights
+          </button>
+        </div>
+
+        <div id="podcast-highlights-grid" class="highlights-grid"></div>
+      </div>
+    </section>
+
     <!-- 1. Interactive On-Demand Creator Studio -->
     <section class="creator-panel" aria-label="On Demand Video Studio">
       <div class="creator-header">
@@ -1171,6 +1473,9 @@
                 {{ v.created_at[:16].replace('T', ' ') }}
               </td>
               <td style="font-weight: 600; max-width: 320px;">
+                {% if v.source_type == 'podcast' %}
+                <span class="badge" style="background: rgba(232, 121, 249, 0.14); color: #e879f9; border: 1px solid rgba(232, 121, 249, 0.3); margin-right: 4px;">🎙️ PODCAST{% if v.clip_range %} {{ v.clip_range }}{% endif %}</span>
+                {% endif %}
                 {{ v.title }}
               </td>
               <td>
@@ -1287,11 +1592,17 @@
         <button class="btn-close" onclick="closePreviewModal()" aria-label="Close modal">&times;</button>
       </div>
       <div class="modal-body">
-        <div class="video-frame-container">
-          <video id="modal-video-player" controls preload="metadata">
-            <source id="video-source" src="" type="video/mp4">
-            Your browser does not support HTML5 vertical video streaming.
-          </video>
+        <div>
+          <div class="edition-tabs" id="modal-edition-tabs" style="display: none;">
+            <button type="button" class="edition-tab active" id="tab-edition-global" onclick="switchPreviewEdition('global')">🌐 Global / Primary</button>
+            <button type="button" class="edition-tab" id="tab-edition-instagram" onclick="switchPreviewEdition('instagram')">🇮🇳 Hinglish (Madhur)</button>
+          </div>
+          <div class="video-frame-container">
+            <video id="modal-video-player" controls preload="metadata">
+              <source id="video-source" src="" type="video/mp4">
+              Your browser does not support HTML5 vertical video streaming.
+            </video>
+          </div>
         </div>
         <div class="modal-details">
           <div class="detail-card">
@@ -1310,6 +1621,9 @@
             <button id="modal-btn-retry" onclick="retryVideoFromModal()" class="btn btn-secondary" style="color: #38bdf8; border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.1);" title="Re-initiate and retry video job">
               🔄 Re-initiate
             </button>
+            <a id="modal-btn-download" href="#" download class="btn btn-secondary" style="color: #34d399; border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.1);">
+              ⬇️ Download MP4
+            </a>
             <a id="modal-btn-storage" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="flex: 1;">
               ☁️ Cloud Link
             </a>
@@ -1412,6 +1726,224 @@
       document.getElementById("input-prompt").focus();
     }
 
+    // 2B. YouTube Podcast-to-Shorts Studio
+    let analyzedPodcastState = null;
+
+    function showPodcastToast(message, isError = false) {
+      const toast = document.getElementById("toast-podcast");
+      const toastText = document.getElementById("toast-podcast-text");
+      toast.className = "toast-banner " + (isError ? "toast-banner-error" : "toast-banner-success");
+      toastText.textContent = (isError ? "⚠️ " : "🎙️ ") + message;
+      toast.style.display = "flex";
+      setTimeout(() => { toast.style.display = "none"; }, 9000);
+    }
+
+    function parseTimeRangeInput(raw) {
+      const val = (raw || "").trim();
+      if (!val) return { start_time: "", end_time: "" };
+      const parts = val.split(/\s*(?:-|to)\s*/i);
+      return {
+        start_time: (parts[0] || "").trim(),
+        end_time: (parts[1] || "").trim()
+      };
+    }
+
+    async function analyzePodcastLink() {
+      const url = document.getElementById("input-podcast-url").value.trim();
+      if (!url) {
+        showPodcastToast("Please paste a YouTube podcast link first.", true);
+        return;
+      }
+
+      const btn = document.getElementById("btn-analyze-podcast");
+      const clipCount = parseInt(document.getElementById("select-podcast-clips").value, 10) || 3;
+      const focusTopic = document.getElementById("input-podcast-focus").value.trim();
+      const range = parseTimeRangeInput(document.getElementById("input-podcast-range").value);
+
+      btn.disabled = true;
+      btn.innerText = "⏳ Analyzing Podcast...";
+
+      try {
+        const resp = await fetch("/api/podcast/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url,
+            clip_count: clipCount,
+            focus_topic: focusTopic,
+            start_time: range.start_time,
+            end_time: range.end_time
+          })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          showPodcastToast(data.message || "Failed to analyze podcast.", true);
+          return;
+        }
+
+        analyzedPodcastState = data;
+        renderPodcastAnalysis(data);
+        showPodcastToast(`Extracted ${data.highlights.length} viral highlight(s) from "${data.podcast.title.slice(0, 45)}"!`);
+      } catch (err) {
+        showPodcastToast("Network error: " + err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.innerText = "🔍 Analyze Highlights";
+      }
+    }
+
+    function renderPodcastAnalysis(data) {
+      const panel = document.getElementById("podcast-analysis-result");
+      const p = data.podcast;
+      document.getElementById("podcast-meta-thumb").src = p.thumbnail || "";
+      document.getElementById("podcast-meta-title").textContent = p.title || "YouTube Podcast";
+      document.getElementById("podcast-meta-channel").textContent = p.persons_label || p.channel || "YouTube";
+      document.getElementById("podcast-meta-duration").textContent = p.duration_str || "--:--";
+      document.getElementById("podcast-meta-source").textContent = p.transcript_source || "captions";
+      const personsInput = document.getElementById("input-podcast-persons");
+      if (personsInput && (p.persons_label || p.channel)) {
+        personsInput.value = p.persons_label || p.channel;
+      }
+
+      const grid = document.getElementById("podcast-highlights-grid");
+      grid.innerHTML = (data.highlights || []).map((hl, idx) => `
+        <div class="highlight-card selected" id="hl-card-${idx}">
+          <div class="highlight-top">
+            <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; cursor: pointer;">
+              <input type="checkbox" class="hl-checkbox" data-idx="${idx}" checked onchange="toggleHighlightCard(${idx})" style="accent-color: var(--color-brand-cyan);" />
+              <span>Clip #${hl.clip_index || (idx + 1)}</span>
+            </label>
+            <div style="display: inline-flex; gap: 6px;">
+              <span class="time-pill tabular">${hl.start_mmss}–${hl.end_mmss}</span>
+              <span class="score-pill tabular">🔥 ${hl.virality_score}/100</span>
+            </div>
+          </div>
+          <div style="font-weight: 700; font-size: 14px; color: var(--color-text-primary);">${escapeHtml(hl.title || '')}</div>
+          <div style="font-size: 12px; color: var(--color-brand-cyan); font-style: italic;">"${escapeHtml(hl.hook_hinglish || hl.hook_en || '')}"</div>
+          <div style="font-size: 12px; color: var(--color-text-secondary); line-height: 1.4;">${escapeHtml((hl.key_takeaway || '').slice(0, 170))}${(hl.key_takeaway || '').length > 170 ? '...' : ''}</div>
+          <div style="margin-top: auto; padding-top: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+            <span class="badge badge-category">${escapeHtml(hl.category || 'Podcast')}</span>
+            <button type="button" class="link-pill btn-preview" onclick="generateSingleHighlight(${idx})">⚡ Render This Short</button>
+          </div>
+        </div>
+      `).join("");
+
+      panel.style.display = "flex";
+    }
+
+    function toggleHighlightCard(idx) {
+      const card = document.getElementById(`hl-card-${idx}`);
+      const cb = card ? card.querySelector(".hl-checkbox") : null;
+      if (card && cb) {
+        card.classList.toggle("selected", cb.checked);
+      }
+    }
+
+    async function dispatchPodcastGenerate(payload) {
+      const btn = document.getElementById("btn-create-podcast");
+      btn.disabled = true;
+      btn.innerText = "⏳ Starting Production...";
+      try {
+        const resp = await fetch("/api/podcast/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+          showPodcastToast(data.message || "Podcast Shorts generation started!");
+          pollLiveLogs();
+          pollLiveVideos();
+          refreshStats();
+        } else {
+          showPodcastToast(data.message || "Failed to start podcast generation.", true);
+        }
+      } catch (err) {
+        showPodcastToast("Network error: " + err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.innerText = "⚡ Generate Podcast Shorts";
+      }
+    }
+
+    function mapThemeToOrionColor(visualStyle, themePreset) {
+      const map = {
+        "cyber_yellow_impact": "gold",
+        "podcast_gold_executive": "gold",
+        "neon_cyan_anton": "blue",
+        "aqua_cyan_british_sonia": "blue",
+        "matrix_green_bebas": "lime",
+        "alex_cyberx_lavender": "violet",
+        "crimson_podcast_breaking": visualStyle === "orion_wine" ? "wine" : "red",
+        "cyber_orange_archivo": "orange",
+        "noir_stealth_white": "silver"
+      };
+      return map[themePreset] || "";
+    }
+
+    function syncOrionColorOptions() {
+      // Optional visual hint when switching between OrionEdits & Cyber layouts
+    }
+
+    function collectPodcastStyleOptions() {
+      const visualStyle = document.getElementById("select-podcast-style").value;
+      const themePreset = document.getElementById("select-podcast-theme").value;
+      return {
+        language_mode: document.getElementById("select-podcast-language").value,
+        visual_style: visualStyle,
+        audio_mode: document.getElementById("select-podcast-audio-mode").value,
+        style_preset: themePreset,
+        orion_color: mapThemeToOrionColor(visualStyle, themePreset),
+        persons: document.getElementById("input-podcast-persons").value.trim(),
+        auto_publish: document.getElementById("chk-podcast-autopublish").checked
+      };
+    }
+
+    async function generatePodcastShorts() {
+      const url = document.getElementById("input-podcast-url").value.trim();
+      if (!url) return;
+      const range = parseTimeRangeInput(document.getElementById("input-podcast-range").value);
+      await dispatchPodcastGenerate({
+        url,
+        clip_count: parseInt(document.getElementById("select-podcast-clips").value, 10) || 1,
+        focus_topic: document.getElementById("input-podcast-focus").value.trim(),
+        start_time: range.start_time,
+        end_time: range.end_time,
+        ...collectPodcastStyleOptions()
+      });
+    }
+
+    async function generateSelectedHighlights() {
+      if (!analyzedPodcastState || !analyzedPodcastState.highlights) return;
+      const selected = [];
+      document.querySelectorAll(".hl-checkbox:checked").forEach(cb => {
+        const idx = parseInt(cb.dataset.idx, 10);
+        if (analyzedPodcastState.highlights[idx]) {
+          selected.push(analyzedPodcastState.highlights[idx]);
+        }
+      });
+      if (selected.length === 0) {
+        showPodcastToast("Select at least one highlight clip to render.", true);
+        return;
+      }
+      await dispatchPodcastGenerate({
+        url: analyzedPodcastState.podcast.url,
+        podcast_meta: analyzedPodcastState.podcast,
+        selected_highlights: selected,
+        ...collectPodcastStyleOptions()
+      });
+    }
+
+    async function generateSingleHighlight(idx) {
+      if (!analyzedPodcastState || !analyzedPodcastState.highlights[idx]) return;
+      await dispatchPodcastGenerate({
+        url: analyzedPodcastState.podcast.url,
+        podcast_meta: analyzedPodcastState.podcast,
+        selected_highlights: [analyzedPodcastState.highlights[idx]],
+        ...collectPodcastStyleOptions()
+      });
+    }
+
     // 3. Publishing Pause/Resume Toggle
     async function togglePublishingState() {
       try {
@@ -1470,15 +2002,42 @@
 
     // 6. Video Preview Modal & Deletion
     let currentPreviewJobId = null;
+    let currentPreviewEdition = "global";
+
+    function switchPreviewEdition(edition) {
+      if (!currentPreviewJobId) return;
+      currentPreviewEdition = edition;
+      const videoPlayer = document.getElementById("modal-video-player");
+      const videoSource = document.getElementById("video-source");
+      const downloadBtn = document.getElementById("modal-btn-download");
+
+      videoSource.src = `/api/video/${currentPreviewJobId}/stream?edition=${edition}`;
+      if (downloadBtn) {
+        downloadBtn.href = `/api/video/${currentPreviewJobId}/download?edition=${edition}`;
+      }
+      videoPlayer.load();
+
+      document.getElementById("tab-edition-global").classList.toggle("active", edition === "global");
+      document.getElementById("tab-edition-instagram").classList.toggle("active", edition === "instagram");
+    }
 
     async function openPreviewModal(jobId) {
       currentPreviewJobId = jobId;
+      currentPreviewEdition = "global";
       const modal = document.getElementById("modal-video-preview");
       const videoPlayer = document.getElementById("modal-video-player");
       const videoSource = document.getElementById("video-source");
+      const downloadBtn = document.getElementById("modal-btn-download");
+      const editionTabs = document.getElementById("modal-edition-tabs");
 
       document.getElementById("modal-job-id").textContent = jobId;
-      videoSource.src = `/api/video/${jobId}/stream`;
+      videoSource.src = `/api/video/${jobId}/stream?edition=global`;
+      if (downloadBtn) {
+        downloadBtn.href = `/api/video/${jobId}/download?edition=global`;
+      }
+      if (editionTabs) editionTabs.style.display = "none";
+      document.getElementById("tab-edition-global").classList.add("active");
+      document.getElementById("tab-edition-instagram").classList.remove("active");
       videoPlayer.load();
 
       try {
@@ -1488,6 +2047,10 @@
           document.getElementById("modal-video-title").textContent = v.title || "--";
           document.getElementById("modal-video-hook").textContent = v.hook ? `"${v.hook}"` : "--";
           document.getElementById("modal-video-script").textContent = v.script || "--";
+
+          if (editionTabs && v.has_instagram_video) {
+            editionTabs.style.display = "flex";
+          }
           
           const storageBtn = document.getElementById("modal-btn-storage");
           if (v.storage_url) {
@@ -1724,10 +2287,14 @@
               📘 FB Reel
             </a>` : `<span style="color: var(--color-text-muted);">-</span>`;
 
+          const podBadge = v.source_type === 'podcast'
+            ? `<span class="badge" style="background: rgba(232, 121, 249, 0.14); color: #e879f9; border: 1px solid rgba(232, 121, 249, 0.3); margin-right: 4px;">🎙️ PODCAST${v.clip_range ? ' ' + escapeHtml(v.clip_range) : ''}</span>`
+            : '';
+
           return `<tr>
             <td class="tabular">#${v.id}</td>
             <td class="tabular" style="color: var(--color-text-secondary); font-size: 13px;">${dateStr}</td>
-            <td style="font-weight: 600; max-width: 320px;">${escapeHtml(v.title || '')}</td>
+            <td style="font-weight: 600; max-width: 320px;">${podBadge}${escapeHtml(v.title || '')}</td>
             <td><span class="badge badge-status-${v.status}">${(v.status || '').toUpperCase()}</span></td>
             <td>
               <div style="display: inline-flex; gap: 6px; align-items: center;">

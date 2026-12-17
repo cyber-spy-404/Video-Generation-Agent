@@ -79,7 +79,16 @@ class Database:
             """)
 
             # Auto-migrate any new columns
-            for col in ["facebook_id", "facebook_url", "ig_storage_url", "ig_video_path"]:
+            for col in [
+                "facebook_id",
+                "facebook_url",
+                "ig_storage_url",
+                "ig_video_path",
+                "source_type",
+                "podcast_url",
+                "clip_range",
+                "language_mode",
+            ]:
                 try:
                     cursor.execute(f"ALTER TABLE videos ADD COLUMN {col} TEXT;")
                 except Exception:

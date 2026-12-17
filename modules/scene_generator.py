@@ -904,11 +904,45 @@ def analyze_story_vibe_timeline(
     timeline.append({"start": round(cta_start, 2), "end": round(duration, 2), "scene": "loop"})
     return timeline
 
+def render_scene_podcast_studio(
+    frame_idx: int,
+    t: float,
+    theme: Dict[str, Any] = None,
+    persons_label: str = "PODCAST SPEAKERS"
+) -> Image.Image:
+    """Clean animated podcast audio-spectrum & studio telemetry scene without unrelated cyber text."""
+    theme = theme or BACKGROUND_THEMES[0]
+    p_rgb = theme["primary_rgb"]
+    s_rgb = theme["secondary_rgb"]
+    font_code, font_code_sm, font_bold, font_brand, _ = get_fonts()
+
+    img = Image.new("RGB", (WIDTH, HEIGHT), theme["bg_color"])
+    d = ImageDraw.Draw(img)
+    draw_hud_chrome(d, t, "PODCAST STUDIO", theme)
+
+    # Central glowing spectrum & orbital rings (y: 840..1360)
+    card_box = [55, 830, WIDTH - 55, 1380]
+    d.rounded_rectangle(card_box, radius=22, fill=theme["card_fill"], outline=p_rgb, width=3)
+    d.text((85, 855), f"LIVE AUDIO TELEMETRY // {persons_label[:30].upper()}", fill=s_rgb, font=font_bold)
+
+    # Animated equalizer bars
+    eq_base_y = 1140
+    num_bars = 28
+    for i in range(num_bars):
+        bx = 95 + i * 32
+        amp = int(35 + 115 * abs(math.sin(t * 5.2 + i * 0.48) * math.cos(t * 2.1 + i * 0.22)))
+        col = p_rgb if i % 2 == 0 else s_rgb
+        d.rounded_rectangle([bx, eq_base_y - amp, bx + 18, eq_base_y + amp], radius=6, fill=col)
+
+    d.text((85, 1310), "ORIGINAL SPEAKER VOICE | SYNCED KINETIC CAPTIONS | 9:16 STUDIO", fill=(203, 213, 225), font=font_code_sm)
+    return img
+
 def get_scene_frame(
     frame_idx: int,
     t: float,
     timeline: List[Dict[str, Any]] = None,
-    theme: Dict[str, Any] = None
+    theme: Dict[str, Any] = None,
+    persons_label: str = "PODCAST SPEAKERS"
 ) -> Image.Image:
     """Selects and renders the appropriate full-bleed scene matching the storytelling vibe at timestamp t."""
     theme = theme or BACKGROUND_THEMES[0]
@@ -959,6 +993,8 @@ def get_scene_frame(
         return render_scene_matrix(frame_idx, t, theme)
     elif active_scene == "patch":
         return render_scene_patch(frame_idx, t, theme)
+    elif active_scene == "podcast_studio":
+        return render_scene_podcast_studio(frame_idx, t, theme, persons_label=persons_label)
     else:
         return render_scene_loop(frame_idx, t, theme)
 
@@ -968,7 +1004,9 @@ def generate_multi_scene_video(
     ffmpeg_bin: str,
     script_text: str = None,
     word_timings: List[Dict[str, Any]] = None,
-    job_id: int = 1
+    job_id: int = 1,
+    is_podcast: bool = False,
+    persons_label: str = "PODCAST SPEAKERS"
 ):
     """
     Renders continuous full-bleed multi-scene 9:16 vertical video with background visuals
@@ -976,7 +1014,14 @@ def generate_multi_scene_video(
     """
     total_frames = int(duration * FPS) + 1
     theme = get_background_theme(job_id)
-    story_timeline = analyze_story_vibe_timeline(script_text, duration, word_timings, job_id=job_id)
+    if is_podcast:
+        mid = duration * 0.5
+        story_timeline = [
+            {"start": 0.0, "end": mid, "scene": "podcast_studio"},
+            {"start": mid, "end": duration + 1.0, "scene": "3d_wireframe"},
+        ]
+    else:
+        story_timeline = analyze_story_vibe_timeline(script_text, duration, word_timings, job_id=job_id)
 
     cmd = [
         ffmpeg_bin, "-y",
@@ -999,7 +1044,7 @@ def generate_multi_scene_video(
     try:
         for frame_idx in range(total_frames):
             t = frame_idx / float(FPS)
-            frame_img = get_scene_frame(frame_idx, t, story_timeline, theme)
+            frame_img = get_scene_frame(frame_idx, t, story_timeline, theme, persons_label=persons_label)
             proc.stdin.write(frame_img.tobytes())
     finally:
         proc.stdin.close()

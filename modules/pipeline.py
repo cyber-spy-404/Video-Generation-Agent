@@ -17,6 +17,8 @@ from modules.sheets_sync import sheets_sync
 from modules.style_rotator import style_rotator
 from modules.discord_notifier import discord_notifier
 from modules.timing_manager import timing_manager
+from modules.podcast_extractor import podcast_extractor
+from modules.orion_styles import is_orion_style, orion_renderer
 
 class PipelineOrchestrator:
     def __init__(self, max_concurrent: int = 2):
@@ -391,6 +393,497 @@ class PipelineOrchestrator:
 
         db.log("INFO", "Pipeline", f"Cycle completed. Successfully finished {completed}/{len(pending)} videos (Daily total: {completed_today + completed}/{config.MAX_VIDEOS_PER_DAY}).")
         return completed
+
+    def analyze_youtube_podcast(
+        self,
+        youtube_url: str,
+        clip_count: int = 3,
+        focus_topic: str = "",
+        start_time: str = "",
+        end_time: str = ""
+    ) -> Dict[str, Any]:
+        """Extracts podcast metadata, transcript, and top viral highlight moments."""
+        podcast_data = podcast_extractor.extract_podcast_data(
+            youtube_url,
+            start_time=start_time or None,
+            end_time=end_time or None
+        )
+        highlights = podcast_extractor.extract_viral_highlights(
+            podcast_data,
+            clip_count=clip_count,
+            focus_topic=focus_topic
+        )
+        return {
+            "podcast": {
+                "video_id": podcast_data["video_id"],
+                "url": podcast_data["url"],
+                "title": podcast_data["title"],
+                "channel": podcast_data["channel"],
+                "persons": podcast_data.get("persons") or [podcast_data["channel"]],
+                "persons_label": podcast_data.get("persons_label") or podcast_data["channel"],
+                "duration": podcast_data["duration"],
+                "duration_str": podcast_data["duration_str"],
+                "thumbnail": podcast_data["thumbnail"],
+                "chapters_count": len(podcast_data.get("chapters") or []),
+                "segments_count": len(podcast_data.get("segments") or []),
+                "transcript_source": podcast_data["transcript_source"],
+                "segments": podcast_data.get("segments") or [],
+            },
+            "highlights": highlights
+        }
+
+    @staticmethod
+    def _concat_audio_pair(first_mp3: str, second_mp3: str, output_mp3: str) -> None:
+        """Concatenates two MP3 tracks with a clean 180ms transition pad."""
+        import subprocess
+        fc = "[0:a]apad=pad_dur=0.18[a0];[a0][1:a]concat=n=2:v=0:a=1[outa]"
+        cmd = [
+            video_compositor.ffmpeg_bin, "-y",
+            "-i", first_mp3, "-i", second_mp3,
+            "-filter_complex", fc, "-map", "[outa]",
+            "-c:a", "libmp3lame", "-b:a", "192k",
+            output_mp3
+        ]
+        subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def process_podcast_highlight(
+        self,
+        highlight: Dict[str, Any],
+        podcast_meta: Dict[str, Any],
+        language_mode: str = "dual",
+        visual_style: str = "split_cyber_pip",
+        audio_mode: str = "original_podcast_audio",
+        style_preset: str = "auto",
+        orion_color: Optional[str] = None,
+        persons_override: Optional[str] = None,
+        auto_publish: bool = False
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Produces a 9:16 Short from a YouTube podcast highlight featuring the podcast's persons/speakers
+        with OrionEdits motion graphics (Billboard, Layercut, Spiral, Wine, Aurora) or Cyber 3D HUD layouts.
+        Defaults to preserving the original podcast speakers' voices (English or Hindi) untouched.
+        """
+        import time
+        from datetime import datetime
+        from config import AUDIO_DIR
+
+        clip_idx = highlight.get("clip_index", 1)
+        start_sec = float(highlight.get("start_sec") or 0.0)
+        end_sec = float(highlight.get("end_sec") or (start_sec + 45.0))
+        time_range = f"{highlight.get('start_mmss', '00:00')}-{highlight.get('end_mmss', '00:45')}"
+        category = highlight.get("category") or "Podcast Highlight"
+        persons_label = (persons_override or podcast_meta.get("persons_label") or podcast_meta.get("channel") or "Podcast Speakers").strip()
+        article_url = f"podcast://{podcast_meta['video_id']}/{clip_idx}/{int(time.time())}"
+
+        article = {
+            "url": article_url,
+            "title": highlight.get("title") or podcast_meta.get("title", "Podcast Short"),
+            "source": podcast_meta.get("channel", "YouTube Podcast"),
+            "source_type": "podcast",
+            "podcast_channel": persons_label,
+            "category": category,
+            "summary": highlight.get("key_takeaway") or highlight.get("transcript_excerpt") or "",
+            "published_at": datetime.utcnow().isoformat(),
+            "discovered_at": datetime.utcnow().isoformat(),
+            "status": "processing"
+        }
+        db.insert_article(article)
+
+        job_id = db.create_video_job(title=article["title"], article_url=article_url)
+        db.update_video(
+            job_id,
+            source_type="podcast",
+            podcast_url=podcast_meta.get("url", ""),
+            clip_range=time_range,
+            language_mode=f"{language_mode}:{audio_mode}:{visual_style}"
+        )
+        db.log("INFO", "Pipeline", f"Starting Podcast Short Job #{job_id} ({time_range}) | Persons: {persons_label} | Style: {visual_style} | Audio: {audio_mode}")
+
+        temp_files: List[str] = []
+
+        try:
+            lang_norm = (language_mode or "dual").lower().strip()
+            audio_norm = (audio_mode or "original_podcast_audio").lower().strip()
+            style_norm = (visual_style or "split_cyber_pip").lower().strip()
+            use_orion = is_orion_style(style_norm)
+
+            style = style_rotator.get_style_for_job(job_id, style_id=style_preset)
+            border_rgb = tuple(style.get("badge_border_rgb", (0, 229, 255, 210))[:3])
+            db.log("INFO", "Pipeline", f"Podcast Job #{job_id} theme: {style['style_summary']}")
+
+            # 1. Script & Metadata Preparation
+            # For original_podcast_audio, keep the exact podcast words & highlight metadata (no AI voiceover rewrite).
+            if audio_norm == "original_podcast_audio":
+                video_title = highlight.get("title") or podcast_meta.get("title", "Podcast Short #Shorts")
+                hook = highlight.get("hook_en") or (highlight.get("transcript_excerpt") or "")[:90]
+                script_text = highlight.get("transcript_excerpt") or highlight.get("key_takeaway") or video_title
+                tags = ["podcast", "shorts", "thespy"]
+                description = f"{highlight.get('key_takeaway', '')}\n\nPodcast: {podcast_meta.get('title', '')} ({persons_label}) [{time_range}]\n#Shorts #Podcast"
+                script_data = {"title": video_title, "hook": hook, "script": script_text, "tags": tags, "description": description}
+            else:
+                db.update_video(job_id, status="scripting")
+                script_data = scriptwriter.generate_podcast_short_script(highlight, podcast_meta, job_id=job_id)
+                script_text = script_data["script"]
+                hook = script_data.get("hook", "")
+                video_title = script_data.get("title", article["title"])
+                tags = script_data.get("tags", ["podcast", "shorts", "thespy"])
+                description = script_data.get("description", "")
+
+            db.update_video(job_id, title=video_title, hook=hook, script=script_text, status="scripted")
+
+            # Helper to build the styled background featuring the podcast persons
+            def render_edition(
+                ed_job_id: int,
+                ed_title: str,
+                ed_audio_path: str,
+                ed_timings: List[Dict[str, Any]],
+                ed_script_text: str,
+                ed_subs_color: str,
+                out_filename: str,
+                pre_downloaded_raw: Optional[str] = None,
+                preserve_sync: bool = False
+            ) -> str:
+                raw_dur = video_compositor.get_audio_duration(ed_audio_path)
+                ed_dur = raw_dur if (preserve_sync and pre_downloaded_raw) else (raw_dur + 0.8)
+
+                if use_orion:
+                    raw_seg = pre_downloaded_raw
+                    if not raw_seg:
+                        raw_seg = podcast_extractor.download_raw_segment(
+                            podcast_meta["url"], start_sec, end_sec, job_id=ed_job_id, with_audio=False
+                        )
+                        if raw_seg:
+                            temp_files.append(raw_seg)
+                    fallback_bg = None
+                    if not raw_seg:
+                        fallback_bg = video_compositor.generate_cyber_background_loop(
+                            ed_dur, ed_job_id, script_text=ed_script_text, word_timings=ed_timings,
+                            is_podcast=True, persons_label=persons_label
+                        )
+                        temp_files.append(fallback_bg)
+                    out_mp4 = str(config.VIDEOS_DIR / out_filename)
+                    return orion_renderer.render_orion_video(
+                        job_id=ed_job_id,
+                        style_id=style_norm,
+                        raw_podcast_video=raw_seg,
+                        audio_path=ed_audio_path,
+                        word_timings=ed_timings,
+                        script_text=ed_script_text,
+                        persons_label=persons_label,
+                        output_path=out_mp4,
+                        ffmpeg_bin=video_compositor.ffmpeg_bin,
+                        accent_color=orion_color,
+                        fallback_cyber_bg=fallback_bg,
+                        preserve_sync=preserve_sync
+                    )
+
+                # Standard Cyber 3D or Podcast Persons + Cyber HUD layouts
+                subs_path = subtitle_engine.generate_ass_subtitles(
+                    ed_timings,
+                    ed_job_id,
+                    font_name=style["font_name"],
+                    font_size=style["font_size"],
+                    highlight_color=ed_subs_color
+                )
+                custom_bg = None
+                overlay_hud = False
+                if style_norm != "cyber_3d":
+                    cyber_base = None
+                    if style_norm in ("split_cyber_pip", "floating_pip_3d"):
+                        cyber_base = video_compositor.generate_cyber_background_loop(
+                            ed_dur, ed_job_id, script_text=ed_script_text, word_timings=ed_timings,
+                            is_podcast=True, persons_label=persons_label
+                        )
+                        temp_files.append(cyber_base)
+                    persons_list = [p.strip() for p in persons_label.replace("&", ",").split(",") if p.strip()]
+                    custom_bg = podcast_extractor.build_podcast_persons_background(
+                        url=podcast_meta["url"],
+                        start_sec=start_sec,
+                        end_sec=end_sec,
+                        job_id=ed_job_id,
+                        visual_style=style_norm,
+                        target_duration=ed_dur,
+                        cyber_bg_path=cyber_base,
+                        border_rgb=border_rgb,
+                        pre_downloaded_raw=pre_downloaded_raw,
+                        preserve_sync=preserve_sync,
+                        persons=persons_list
+                    )
+                    if custom_bg:
+                        temp_files.append(custom_bg)
+                        # Add branded HUD frame on layouts that don't already have cyber_base HUD
+                        overlay_hud = style_norm in ("dual_speaker_stack", "cinema_blur_fill", "podcast_clip", "noir_podcast")
+
+                return video_compositor.compose_video(
+                    job_id=ed_job_id,
+                    title=ed_title,
+                    category=category,
+                    audio_path=ed_audio_path,
+                    subtitles_path=subs_path,
+                    font_path=style.get("font_path"),
+                    border_color=style.get("badge_border_rgb", (0, 229, 255, 180)),
+                    script_text=ed_script_text,
+                    word_timings=ed_timings,
+                    output_filename=out_filename,
+                    custom_bg_video=custom_bg,
+                    badge_label=f"PODCAST {time_range}",
+                    persons_label=persons_label,
+                    overlay_hud=overlay_hud,
+                    preserve_sync=preserve_sync
+                )
+
+            video_path = None
+            ig_video_path = None
+            hindi_caption = description or script_text
+
+            # Audio Mode: Original Podcast Voice (Uncut Real Speakers - Never changes voice) or Hybrid Hook
+            if audio_norm in ("original_podcast_audio", "hybrid_commentary"):
+                db.update_video(job_id, status="voice_synthesis")
+                raw_av_mp4, orig_mp3, orig_dur = podcast_extractor.download_av_clip(
+                    podcast_meta["url"], start_sec, end_sec, job_id=job_id
+                )
+                if raw_av_mp4:
+                    temp_files.append(raw_av_mp4)
+
+                if not orig_mp3 or not os.path.exists(orig_mp3):
+                    if audio_norm == "original_podcast_audio":
+                        raise RuntimeError(f"Could not extract original podcast audio segment ({time_range}) from YouTube URL.")
+                    db.log("WARNING", "Pipeline", f"Original podcast audio unavailable for hybrid Job #{job_id}; falling back to AI tonal voiceover.")
+                    audio_norm = "ai_voiceover"
+                else:
+                    raw_segs = podcast_meta.get("segments") or []
+                    orig_timings = podcast_extractor.build_word_timings_from_segments(raw_segs, start_sec, end_sec, orig_dur)
+                    if not orig_timings:
+                        excerpt_txt = highlight.get("transcript_excerpt") or script_text
+                        orig_timings = subtitle_engine.align_text_to_word_timings(excerpt_txt, [], orig_dur)
+
+                    final_audio = orig_mp3
+                    final_timings = orig_timings
+                    final_script = " ".join(w["word"] for w in orig_timings) or script_text
+                    use_sync = True
+
+                    if audio_norm == "hybrid_commentary":
+                        hook_text = highlight.get("hook_hinglish") if lang_norm == "hinglish" else (hook or highlight.get("hook_en") or script_text.split(".")[0])
+                        hook_voice = "hi-IN-MadhurNeural" if lang_norm in ("hinglish", "dual") else "en-US-ChristopherNeural"
+                        hook_mp3, hook_timings = voice_engine.generate_speech(hook_text, job_id=int(f"66{job_id}"), voice=hook_voice, rate="+22%")
+                        hook_dur = video_compositor.get_audio_duration(hook_mp3)
+                        merged_mp3 = str(AUDIO_DIR / f"podcast_hybrid_{job_id}.mp3")
+                        self._concat_audio_pair(hook_mp3, orig_mp3, merged_mp3)
+                        offset = hook_dur + 0.18
+                        shifted_orig = [
+                            {"word": w["word"], "start": round(w["start"] + offset, 3), "end": round(w["end"] + offset, 3)}
+                            for w in orig_timings
+                        ]
+                        final_audio = merged_mp3
+                        final_timings = hook_timings + shifted_orig
+                        final_script = f"{hook_text} {final_script}"
+                        use_sync = False
+
+                    db.update_video(job_id, audio_path=final_audio, script=final_script, status="rendering")
+                    video_path = render_edition(
+                        ed_job_id=job_id,
+                        ed_title=video_title,
+                        ed_audio_path=final_audio,
+                        ed_timings=final_timings,
+                        ed_script_text=final_script,
+                        ed_subs_color=style["highlight_color"],
+                        out_filename=f"short_{job_id}.mp4",
+                        pre_downloaded_raw=raw_av_mp4 if use_sync else None,
+                        preserve_sync=use_sync
+                    )
+                    ig_video_path = video_path
+                    db.update_video(job_id, video_path=video_path, ig_video_path=video_path, status="rendered")
+
+            # Audio Mode A: Signature Tonal AI Voiceover (Dual EN+Hinglish, Hinglish MadhurNeural, or English)
+            if audio_norm == "ai_voiceover":
+                if lang_norm in ("dual", "english"):
+                    db.update_video(job_id, status="voice_synthesis")
+                    en_voice = style["voice"] if "hi-IN" not in style["voice"] else "en-US-ChristopherNeural"
+                    en_rate = style["voice_rate"] if "hi-IN" not in style["voice"] else "+16%"
+                    audio_path, word_timings = voice_engine.generate_speech(
+                        script_text,
+                        job_id,
+                        voice=en_voice,
+                        rate=en_rate,
+                        pitch=style["voice_pitch"]
+                    )
+                    db.update_video(job_id, audio_path=audio_path, status="rendering")
+                    video_path = render_edition(
+                        ed_job_id=job_id,
+                        ed_title=video_title,
+                        ed_audio_path=audio_path,
+                        ed_timings=word_timings,
+                        ed_script_text=script_text,
+                        ed_subs_color=style["highlight_color"],
+                        out_filename=f"short_{job_id}.mp4"
+                    )
+                    db.update_video(job_id, video_path=video_path, status="rendered")
+
+                if lang_norm in ("dual", "hinglish"):
+                    db.update_video(job_id, status="voice_synthesis")
+                    db.log("INFO", "Pipeline", f"Crafting hi-IN-MadhurNeural (+20% Tonal) Hinglish edition for Podcast Job #{job_id}...")
+                    hindi_script = scriptwriter.generate_hindi_hinglish_script(script_data, article, job_id=job_id)
+                    hi_jid = job_id if lang_norm == "hinglish" else int(f"88{job_id}")
+                    audio_hi_path, timings_hi = voice_engine.generate_speech(
+                        hindi_script["hindi_speech"],
+                        job_id=hi_jid,
+                        voice="hi-IN-MadhurNeural",
+                        rate=config.VOICE_RATE
+                    )
+                    duration_hi = video_compositor.get_audio_duration(audio_hi_path)
+                    hinglish_timings = subtitle_engine.align_text_to_word_timings(
+                        hindi_script["hinglish_subtitles"],
+                        timings_hi,
+                        duration_hi
+                    )
+                    db.update_video(job_id, status="rendering")
+                    hi_out_name = f"short_{job_id}.mp4" if lang_norm == "hinglish" else f"short_instagram_{job_id}.mp4"
+                    rendered_hi = render_edition(
+                        ed_job_id=hi_jid,
+                        ed_title=hindi_script.get("title", video_title),
+                        ed_audio_path=audio_hi_path,
+                        ed_timings=hinglish_timings,
+                        ed_script_text=hindi_script.get("hinglish_subtitles"),
+                        ed_subs_color="&H00F755A8&" if style_preset == "auto" else style["highlight_color"],
+                        out_filename=hi_out_name
+                    )
+                    hindi_caption = hindi_script.get("caption", script_text)
+
+                    if lang_norm == "hinglish":
+                        video_path = rendered_hi
+                        ig_video_path = rendered_hi
+                        db.update_video(job_id, audio_path=audio_hi_path, video_path=rendered_hi, ig_video_path=rendered_hi, status="rendered")
+                    else:
+                        ig_video_path = rendered_hi
+                        db.update_video(job_id, ig_video_path=rendered_hi)
+                else:
+                    ig_video_path = video_path
+
+            # Clean temporary intermediate files
+            for tf in temp_files:
+                if tf and os.path.exists(tf):
+                    try:
+                        os.remove(tf)
+                    except Exception:
+                        pass
+
+            # Cloud Storage backup (optional if Telegram configured)
+            storage_url = None
+            ig_storage_url = None
+            try:
+                db.update_video(job_id, status="uploading_storage")
+                storage_url = storage_uploader.upload_video(video_path, video_title, category)
+                ig_storage_url = storage_url
+                if ig_video_path and ig_video_path != video_path and os.path.exists(ig_video_path):
+                    ig_uploaded = storage_uploader.upload_video(ig_video_path, f"{video_title} (Hinglish)", category)
+                    if ig_uploaded:
+                        ig_storage_url = ig_uploaded
+                db.update_video(job_id, storage_url=storage_url, ig_storage_url=ig_storage_url)
+            except Exception as st_err:
+                db.log("WARNING", "Pipeline", f"Cloud storage upload skipped for Podcast Job #{job_id}: {st_err}")
+
+            # Optional auto-publish
+            yt_id = None
+            yt_url = None
+            ig_url = None
+            fb_url = None
+            from modules.telegram_agent import telegram_agent
+
+            if auto_publish and not telegram_agent.auto_post_paused:
+                try:
+                    yt_res = youtube_uploader.upload_short(video_path, video_title, description, tags)
+                    if yt_res:
+                        yt_id = yt_res.get("id")
+                        yt_url = yt_res.get("url")
+                except Exception as e:
+                    db.log("ERROR", "Pipeline", f"Podcast YouTube upload failed: {e}")
+
+                try:
+                    ig_url = instagram_uploader.post_reel(ig_video_path, ig_storage_url, video_title, hindi_caption)
+                except Exception as e:
+                    db.log("ERROR", "Pipeline", f"Podcast Instagram upload failed: {e}")
+
+                try:
+                    fb_url = facebook_uploader.post_video_reel(ig_video_path, ig_storage_url, video_title, hindi_caption)
+                except Exception as e:
+                    db.log("ERROR", "Pipeline", f"Podcast Facebook upload failed: {e}")
+            elif auto_publish and telegram_agent.auto_post_paused:
+                yt_url = "Held (Paused by User)"
+                ig_url = "Held (Paused by User)"
+
+            db.update_video(
+                job_id,
+                youtube_id=yt_id,
+                youtube_url=yt_url,
+                instagram_url=ig_url,
+                facebook_url=fb_url,
+                status="completed"
+            )
+            db.update_article_status(article_url, "completed")
+            db.log("INFO", "Pipeline", f"Podcast Short Job #{job_id} completed successfully!")
+            return db.get_video(job_id)
+
+        except Exception as e:
+            err_msg = str(e)
+            db.log("ERROR", "Pipeline", f"Podcast Short Job #{job_id} failed: {err_msg}")
+            db.update_video(job_id, status="error", error_message=err_msg)
+            db.update_article_status(article_url, "failed")
+            return None
+
+    def create_shorts_from_podcast(
+        self,
+        youtube_url: str,
+        clip_count: int = 1,
+        language_mode: str = "dual",
+        visual_style: str = "split_cyber_pip",
+        audio_mode: str = "original_podcast_audio",
+        style_preset: str = "auto",
+        orion_color: Optional[str] = None,
+        persons_override: Optional[str] = None,
+        focus_topic: str = "",
+        start_time: str = "",
+        end_time: str = "",
+        selected_highlights: Optional[List[Dict[str, Any]]] = None,
+        podcast_meta: Optional[Dict[str, Any]] = None,
+        auto_publish: bool = False
+    ) -> List[Dict[str, Any]]:
+        """
+        End-to-end YouTube Podcast Link -> Viral Shorts Generator.
+        Extracts viral podcast moments and renders each with podcast persons + OrionEdits / Cyber 3D styles.
+        """
+        db.log("INFO", "Pipeline", f"Podcast-to-Shorts triggered for {youtube_url} (clips={clip_count}, lang={language_mode}, style={visual_style}, audio={audio_mode})")
+
+        if not selected_highlights or not podcast_meta:
+            analysis = self.analyze_youtube_podcast(
+                youtube_url=youtube_url,
+                clip_count=clip_count,
+                focus_topic=focus_topic,
+                start_time=start_time,
+                end_time=end_time
+            )
+            podcast_meta = analysis["podcast"]
+            highlights = selected_highlights or analysis["highlights"]
+        else:
+            highlights = selected_highlights
+
+        results: List[Dict[str, Any]] = []
+        for hl in highlights[:max(1, min(5, int(clip_count or len(highlights))))]:
+            res = self.process_podcast_highlight(
+                highlight=hl,
+                podcast_meta=podcast_meta,
+                language_mode=language_mode,
+                visual_style=visual_style,
+                audio_mode=audio_mode,
+                style_preset=style_preset,
+                orion_color=orion_color,
+                persons_override=persons_override,
+                auto_publish=auto_publish
+            )
+            if res:
+                results.append(res)
+
+        db.log("INFO", "Pipeline", f"Podcast-to-Shorts completed {len(results)}/{len(highlights)} Short(s) for '{podcast_meta.get('title', '')[:45]}'.")
+        return results
 
     def create_video_from_prompt(self, prompt: str, bypass_daily_cap: bool = True) -> Optional[Dict[str, Any]]:
         """

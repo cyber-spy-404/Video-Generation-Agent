@@ -121,6 +121,134 @@ async def create_prompt_api(request: Request, background_tasks: BackgroundTasks)
         "message": f"Video production started for: '{prompt_text[:50]}'! Monitor progress in Live Telemetry."
     })
 
+@app.post("/api/podcast/analyze")
+async def analyze_podcast_api(request: Request):
+    """
+    Analyzes a YouTube podcast URL and extracts metadata, chapters, transcript source,
+    and top 1-5 viral short highlight moments for preview before/during rendering.
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    youtube_url = (body.get("url") or body.get("youtube_url") or "").strip()
+    clip_count = int(body.get("clip_count") or 3)
+    focus_topic = (body.get("focus_topic") or "").strip()
+    start_time = (body.get("start_time") or "").strip()
+    end_time = (body.get("end_time") or "").strip()
+
+    if not youtube_url:
+        return JSONResponse({"status": "error", "message": "Please paste a valid YouTube podcast URL."}, status_code=400)
+
+    try:
+        result = await asyncio.to_thread(
+            pipeline.analyze_youtube_podcast,
+            youtube_url=youtube_url,
+            clip_count=clip_count,
+            focus_topic=focus_topic,
+            start_time=start_time,
+            end_time=end_time
+        )
+        return JSONResponse({"status": "success", **result})
+    except ValueError as ve:
+        return JSONResponse({"status": "error", "message": str(ve)}, status_code=400)
+    except Exception as e:
+        db.log("ERROR", "WebDashboard", f"Podcast analysis error: {e}")
+        return JSONResponse({"status": "error", "message": f"Failed to analyze podcast: {e}"}, status_code=500)
+
+@app.post("/api/podcast/generate")
+async def generate_podcast_shorts_api(request: Request, background_tasks: BackgroundTasks):
+    """
+    Generates 1-5 vertical 9:16 Shorts from a YouTube podcast URL (or selected highlights)
+    using CyberShorts' dynamic tonal voiceover (hi-IN-MadhurNeural / English) and Cyber 3D / HUD video style.
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    youtube_url = (body.get("url") or body.get("youtube_url") or "").strip()
+    if not youtube_url and not body.get("selected_highlights"):
+        return JSONResponse({"status": "error", "message": "Please paste a valid YouTube podcast URL."}, status_code=400)
+
+    from modules.podcast_extractor import podcast_extractor
+    if youtube_url and not podcast_extractor.is_youtube_url(youtube_url):
+        return JSONResponse({"status": "error", "message": "Invalid YouTube URL format. Use a youtube.com or youtu.be link."}, status_code=400)
+
+    clip_count = max(1, min(5, int(body.get("clip_count") or 1)))
+    language_mode = (body.get("language_mode") or "dual").strip()
+    visual_style = (body.get("visual_style") or "split_cyber_pip").strip()
+    audio_mode = (body.get("audio_mode") or "original_podcast_audio").strip()
+    style_preset = (body.get("style_preset") or "auto").strip()
+    orion_color = (body.get("orion_color") or "").strip() or None
+    persons_override = (body.get("persons") or "").strip() or None
+    focus_topic = (body.get("focus_topic") or "").strip()
+    start_time = (body.get("start_time") or "").strip()
+    end_time = (body.get("end_time") or "").strip()
+    selected_highlights = body.get("selected_highlights")
+    podcast_meta = body.get("podcast_meta")
+    auto_publish = bool(body.get("auto_publish", False))
+
+    if selected_highlights and isinstance(selected_highlights, list):
+        clip_count = len(selected_highlights)
+
+    background_tasks.add_task(
+        pipeline.create_shorts_from_podcast,
+        youtube_url=youtube_url or (podcast_meta or {}).get("url", ""),
+        clip_count=clip_count,
+        language_mode=language_mode,
+        visual_style=visual_style,
+        audio_mode=audio_mode,
+        style_preset=style_preset,
+        orion_color=orion_color,
+        persons_override=persons_override,
+        focus_topic=focus_topic,
+        start_time=start_time,
+        end_time=end_time,
+        selected_highlights=selected_highlights,
+        podcast_meta=podcast_meta,
+        auto_publish=auto_publish
+    )
+
+    db.log(
+        "INFO",
+        "WebDashboard",
+        f"Podcast-to-Shorts queued from Web UI ({clip_count} clip(s), lang={language_mode}, style={visual_style}, audio={audio_mode})"
+    )
+
+    return JSONResponse({
+        "status": "success",
+        "message": f"Podcast-to-Shorts started ({clip_count} Short(s), {visual_style}, {audio_mode})! Watch Live Telemetry & Queue below."
+    })
+
+@app.get("/api/styles")
+async def list_styles_api():
+    """Returns all available visual layouts, OrionEdits styles, audio modes, and theme presets."""
+    from modules.style_rotator import style_rotator
+    from modules.orion_styles import ORION_STYLE_CATALOG
+    return JSONResponse({
+        "orion_styles": [
+            {"id": s["id"], "name": s["name"], "colors": list(s["colors"].keys()), "default_color": s["default_color"]}
+            for s in ORION_STYLE_CATALOG
+        ],
+        "podcast_layouts": [
+            {"id": "split_cyber_pip", "name": "Split-Screen: Podcast Persons + Cyber 3D"},
+            {"id": "dual_speaker_stack", "name": "2-Person Podcast Vertical Stack (Host + Guest)"},
+            {"id": "floating_pip_3d", "name": "Floating Speaker Cam PiP + Full Cyber 3D"},
+            {"id": "cinema_blur_fill", "name": "Cinema Widescreen Persons (Blur-Fill)"},
+            {"id": "podcast_clip", "name": "Full-Screen 9:16 Person Focus + Kinetic Subs"},
+            {"id": "noir_podcast", "name": "Noir Monochrome 9:16 Podcast Persons"},
+            {"id": "cyber_3d", "name": "Pure Cyber 3D & HUD (No Video Clip)"},
+        ],
+        "audio_modes": [
+            {"id": "ai_voiceover", "name": "AI Viral Voiceover (hi-IN-MadhurNeural / Tonal)"},
+            {"id": "original_podcast_audio", "name": "Original Podcast Persons Voices + Kinetic Subs"},
+            {"id": "hybrid_commentary", "name": "Hybrid: AI Tonal Hook + Original Podcast Voices"},
+        ],
+        "theme_presets": style_rotator.list_presets(),
+    })
+
 @app.post("/api/toggle-pause")
 async def toggle_pause_api():
     """Toggles global auto-publishing state (holding in storage vs live release)."""
@@ -164,13 +292,32 @@ async def stream_video_api(job_id: int, edition: str = "global"):
         
     return FileResponse(str(video_path), media_type="video/mp4", filename=filename)
 
+@app.get("/api/video/{job_id}/download")
+async def download_video_api(job_id: int, edition: str = "global"):
+    """Downloads rendered MP4 video file as attachment."""
+    filename = f"short_{job_id}.mp4" if edition == "global" else f"short_instagram_{job_id}.mp4"
+    video_path = VIDEOS_DIR / filename
+    if not video_path.exists():
+        video_path = VIDEOS_DIR / f"short_{job_id}.mp4"
+    if not video_path.exists():
+        raise HTTPException(status_code=404, detail="Video file not found or still rendering.")
+    return FileResponse(
+        str(video_path),
+        media_type="video/mp4",
+        filename=filename,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+    )
+
 @app.get("/api/video/{job_id}/details")
 async def video_details_api(job_id: int):
     """Returns detailed metadata, script, and prompt info for a job."""
     video = db.get_video(job_id)
     if not video:
         raise HTTPException(status_code=404, detail="Video record not found.")
-    return JSONResponse(dict(video))
+    data = dict(video)
+    data["has_global_video"] = (VIDEOS_DIR / f"short_{job_id}.mp4").exists()
+    data["has_instagram_video"] = (VIDEOS_DIR / f"short_instagram_{job_id}.mp4").exists()
+    return JSONResponse(data)
 
 @app.delete("/api/video/{job_id}")
 async def delete_video_api(job_id: int):

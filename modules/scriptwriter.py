@@ -198,6 +198,26 @@ VIRAL_HOOK_ARCHETYPES_AI = [
     }
 ]
 
+VIRAL_PROMPT_PODCAST = """You are a viral YouTube Shorts and Instagram Reels scriptwriter (The Spy / alex.cyberx style) turning a long-form YouTube podcast insight into an ultra-high-retention 35-to-45 second narrated Short.
+
+MANDATORY RULES:
+1. CUT THE INTRO: Never say "In this podcast" or "Hey guys". Open immediately in 0-2 seconds with the most shocking claim, insight, or tension from the clip.
+2. ATTRIBUTION WITH AUTHORITY: Mention the podcast host/channel naturally inside the flow (e.g. "On this podcast, they just revealed...").
+3. THE MECHANISM / REALITY: Explain clearly why this matters, using punchy conversational sentences that trigger dynamic voice tonal modulation (Hook -> Pivot -> Warning/Insight -> Takeaway).
+4. COMPLETE CONCLUSION: End with an authoritative takeaway line and subtle CTA ("Follow The Spy for more high-signal breakdowns.").
+5. WORD COUNT: 85 to 110 words total (approx. 35-42 seconds).
+6. CLEAN OUTPUT: No stage directions, no [music], no (sound effect), no asterisks. ONLY the spoken words.
+
+Output format must be valid JSON:
+{
+  "title": "Shocking 50-char viral title with #Shorts",
+  "hook": "First 10 words of the script",
+  "script": "The complete spoken script text without any bracketed notes",
+  "tags": ["podcast", "shorts", "ai", "tech", "mindset"],
+  "description": "2-sentence compelling description crediting the podcast with #Shorts #Podcast"
+}
+"""
+
 GEMINI_MODELS = ["gemini-flash-latest", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-pro-latest", "gemini-flash-lite-latest"]
 
 class ScriptWriter:
@@ -502,7 +522,37 @@ Write the viral short script according to the mandatory rules. Output pure JSON 
             f"Generating Hindi Voiceover & Hinglish Subtitles for Instagram Reels (Hook #{hook_archetype['id']}: {hook_archetype['name']})..."
         )
         
-        prompt = f"""You are a top viral Indian cybersecurity creator (like alex.cyberx) producing high-retention Instagram Reels and YouTube Shorts.
+        if article.get("source_type") == "podcast":
+            podcast_persons = article.get("podcast_channel") or article.get("source") or "is podcast"
+            prompt = f"""You are a top viral Indian creator (like alex.cyberx / The Spy) turning a powerful podcast moment into a high-retention Instagram Reel & YouTube Short.
+Your signature voice style is punchy, conversational, and speaks directly to the viewer in modern colloquial Hinglish (e.g. "Suno, ...", "Agar aap sochte ho...", "Lekin asli sach yeh hai:").
+
+Convert this podcast short script into authentic spoken Hindi & kinetic Hinglish subtitles:
+
+Rules:
+1. 'hindi_speech': Natural, conversational spoken Hindi written in Devanagari for text-to-speech voiceover.
+   - Start directly with a punchy curiosity question or hook matching the podcast topic (do NOT add unrelated hacking/cybersecurity intros unless the podcast is about cybersecurity).
+   - Reference {podcast_persons} naturally.
+   - Use colloquial creator phrasing: "सुनो", "देखो", "लेकिन सच यह है".
+   - Keep everyday English nouns in clear Hinglish/Hindi flow (corporate, culture, talent, podcast, system, growth, AI, mindset).
+   - Conclude cleanly with: "ऐसे ही हाई-वैल्यू पॉडकास्ट ब्रेकडाउन के लिए The Spy को फॉलो करें।"
+2. 'hinglish_subtitles': The EXACT SAME spoken sentences written in Roman/Latin script (Hinglish) word-for-word so kinetic captions sync cleanly.
+
+English Script:
+{english_script.get('script', '')}
+
+Title: {english_script.get('title', '')}
+
+Output pure JSON only:
+{{
+  "title": "Viral 50-char Hinglish title with #Reels #Shorts",
+  "hook": "Opening Hinglish hook",
+  "hindi_speech": "Spoken text in Devanagari Hindi",
+  "hinglish_subtitles": "Matching spoken text in Latin Hinglish word-for-word",
+  "caption": "Compelling Hinglish caption crediting {podcast_persons} with #Podcast #Shorts #Reels #TheSpy"
+}}"""
+        else:
+            prompt = f"""You are a top viral Indian cybersecurity creator (like alex.cyberx) producing high-retention Instagram Reels and YouTube Shorts.
 Your signature voice style is punchy, conversational, and speaks directly to the viewer in modern colloquial Hinglish (e.g. "Fake account bana ke...", "Agar tum sochte ho...", "Suno, cyber cell tum tak kaise pahunchti hai:").
 
 Convert this tech short script into authentic spoken Hindi & kinetic Hinglish subtitles:
@@ -617,6 +667,31 @@ Output pure JSON only:
 
         clean_title = re.sub(r"(?i)\b(vulnerability|critical|exploit|in|flaw|alert)\b", "", title).strip()[:40]
 
+        if article.get("source_type") == "podcast":
+            podcast_channel = article.get("podcast_channel") or article.get("source") or "is podcast"
+            clean_topic = re.sub(r"#\w+|[^\w\s,&\-']", "", title).strip()
+            clean_topic = (clean_topic[:48].rsplit(" ", 1)[0] if len(clean_topic) > 48 else clean_topic).strip()
+            excerpt_clean = re.sub(r"\s+", " ", (article.get("summary") or english_script.get("script") or title)).strip()[:180]
+            hindi_speech = (
+                f"सुनो, {podcast_channel} के इस पॉडकास्ट में एक बहुत बड़ा सच सामने आया है। "
+                f"अगर आपको लगता है कि {clean_topic} सिर्फ एक आम बात है, तो ध्यान से समझो। "
+                f"असली गेम यह है कि ज्यादातर लोग इस गलती की वजह से पीछे रह जाते हैं, जबकि टॉप क्रिएटर्स और लीडर्स सिस्टम को अलग तरह से चलाते हैं। "
+                f"ऐसे ही हाई-वैल्यू पॉडकास्ट ब्रेकडाउन के लिए The Spy को फॉलो करें।"
+            )
+            hinglish_subtitles = (
+                f"Suno, {podcast_channel} ke is podcast mein ek bahut bada sach saamne aaya hai. "
+                f"Agar aapko lagta hai ki {clean_topic} sirf ek aam baat hai, toh dhyan se samjho. "
+                f"Asli game yeh hai ki zyadaatar log is galti ki wajah se peeche reh jaate hain, jabki top leaders system ko alag tarah se chalate hain. "
+                f"Aise hi high-value podcast breakdowns ke liye The Spy ko follow karein."
+            )
+            return {
+                "title": f"🎙️ {clean_topic} #Shorts #Reels",
+                "hook": f"Suno, {podcast_channel} ke is podcast mein ek bada sach reveal hua.",
+                "hindi_speech": hindi_speech,
+                "hinglish_subtitles": hinglish_subtitles,
+                "caption": f"🎙️ Podcast Breakdown ({podcast_channel}): {excerpt_clean} #Podcast #Shorts #Reels #TheSpy"
+            }
+
         if "ai" in article.get("category", "").lower() or "frontier" in article.get("category", "").lower():
             hindi_speech = (
                 f"{hook_hi} हम बात कर रहे हैं {clean_title} के बारे में जिसने सिलिकॉन वैली को हिला कर रख दिया है। "
@@ -657,6 +732,119 @@ Output pure JSON only:
             "hindi_speech": hindi_speech,
             "hinglish_subtitles": hinglish_subtitles,
             "caption": f"Breaking security alert on {clean_title}. Stay safe and update your systems! #CyberSecurity #Hacking #Shorts #Tech #Reels"
+        }
+
+    def generate_podcast_short_script(
+        self,
+        highlight: Dict[str, Any],
+        podcast_meta: Dict[str, Any],
+        job_id: Optional[int] = None
+    ) -> Dict[str, Any]:
+        """
+        Generates a 35-45s high-retention viral Short script from a YouTube podcast highlight.
+        Uses FreeLLMAPI -> Gemini Multi-Key -> Smart Podcast Procedural Fallback.
+        """
+        import config
+        cat = highlight.get("category") or "Podcast Highlight"
+        hook_archetype = self.get_hook_archetype(cat, job_id)
+        channel = podcast_meta.get("channel") or "YouTube Podcast"
+        podcast_title = podcast_meta.get("title") or "Podcast Episode"
+        excerpt = (highlight.get("transcript_excerpt") or highlight.get("key_takeaway") or "").strip()
+        takeaway = (highlight.get("key_takeaway") or excerpt).strip()
+        time_range = f"{highlight.get('start_mmss', '00:00')}-{highlight.get('end_mmss', '00:45')}"
+
+        db.log(
+            "INFO",
+            "ScriptWriter",
+            f"Scripting Podcast Short ({time_range}) from '{channel}' (Hook #{hook_archetype['id']}: {hook_archetype['name']})"
+        )
+
+        user_content = (
+            f"Podcast Title: {podcast_title}\n"
+            f"Host / Channel: {channel}\n"
+            f"Clip Window: {time_range}\n"
+            f"Highlight Title: {highlight.get('title', '')}\n"
+            f"Key Takeaway: {takeaway}\n"
+            f"Transcript Excerpt: {excerpt}\n"
+            f"Suggested Opening Angle: {highlight.get('hook_en') or hook_archetype['pattern_en']}\n\n"
+            f"Write the 85-110 word viral short script in pure JSON."
+        )
+
+        # 1. FreeLLMAPI
+        if config.FREELLMAPI_ENABLED and (
+            config.FREELLMAPI_API_KEY
+            or "localhost" in config.FREELLMAPI_BASE_URL
+            or "127.0.0.1" in config.FREELLMAPI_BASE_URL
+        ):
+            try:
+                url = f"{config.FREELLMAPI_BASE_URL}/chat/completions"
+                headers = {"Content-Type": "application/json"}
+                if config.FREELLMAPI_API_KEY:
+                    headers["Authorization"] = f"Bearer {config.FREELLMAPI_API_KEY}"
+                payload = {
+                    "model": config.FREELLMAPI_MODEL or "auto",
+                    "messages": [
+                        {"role": "system", "content": VIRAL_PROMPT_PODCAST},
+                        {"role": "user", "content": user_content}
+                    ],
+                    "temperature": 0.7,
+                    "response_format": {"type": "json_object"}
+                }
+                resp = requests.post(url, json=payload, headers=headers, timeout=25)
+                if resp.status_code == 200:
+                    raw_text = resp.json()["choices"][0]["message"]["content"]
+                    raw_text = re.sub(r"^```(?:json)?\s*", "", raw_text.strip(), flags=re.MULTILINE)
+                    raw_text = re.sub(r"```\s*$", "", raw_text.strip(), flags=re.MULTILINE)
+                    res = json.loads(raw_text)
+                    res["key_used"] = f"FreeLLMAPI Podcast Engine ({config.FREELLMAPI_MODEL})"
+                    return res
+            except Exception as fe:
+                db.log("WARNING", "ScriptWriter", f"FreeLLMAPI podcast script failed: {fe}")
+
+        # 2. Gemini keys
+        if self.keys:
+            attempts = 0
+            while attempts < len(self.keys):
+                api_key = self.get_active_key()
+                for model in GEMINI_MODELS:
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+                    payload = {
+                        "contents": [{"parts": [{"text": VIRAL_PROMPT_PODCAST}, {"text": user_content}]}],
+                        "generationConfig": {"temperature": 0.7, "responseMimeType": "application/json"}
+                    }
+                    try:
+                        resp = requests.post(url, json=payload, timeout=25)
+                        if resp.status_code == 200:
+                            raw_text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                            raw_text = re.sub(r"^```(?:json)?\s*", "", raw_text.strip(), flags=re.MULTILINE)
+                            raw_text = re.sub(r"```\s*$", "", raw_text.strip(), flags=re.MULTILINE)
+                            res = json.loads(raw_text)
+                            res["key_used"] = f"Gemini Key #{self.current_idx + 1} ({model})"
+                            return res
+                    except Exception:
+                        pass
+                self.rotate_to_next_key(reason="Podcast script generation fallback")
+                attempts += 1
+
+        # 3. Procedural podcast fallback
+        hook = (highlight.get("hook_en") or hook_archetype["pattern_en"]).strip()
+        raw_excerpt = re.sub(r"\s+", " ", excerpt or takeaway or podcast_title).strip()
+        short_excerpt = (raw_excerpt[:220].rsplit(" ", 1)[0] if len(raw_excerpt) > 220 else raw_excerpt).rstrip(".,;:")
+        body = (
+            f"Listen closely to what just came out on {channel}. "
+            f"{short_excerpt}. "
+            f"Most people overlook this reality, yet it completely changes how you navigate work and growth. "
+            f"Save this breakdown and follow The Spy for daily high-signal insights."
+        )
+        full_script = f"{hook} {body}".strip()
+        clean_title = highlight.get("title") or f"{podcast_title[:42]} 🎙️ #Shorts"
+        return {
+            "title": clean_title,
+            "hook": hook,
+            "script": full_script,
+            "tags": ["podcast", "shorts", "thespy", "ai", "tech"],
+            "description": f"🎙️ Key moment ({time_range}) from {podcast_title} by {channel}. #Shorts #Podcast #TheSpy",
+            "key_used": f"Procedural Podcast Engine (Hook #{hook_archetype['id']})"
         }
 
 scriptwriter = ScriptWriter()
