@@ -1,6 +1,6 @@
 import os
 import concurrent.futures
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional
 import config
 from config import VOICE_NAME, MAX_VIDEOS_PER_DAY
 from modules.database import db
