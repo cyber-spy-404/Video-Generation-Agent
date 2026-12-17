@@ -74,6 +74,9 @@ class PodcastExtractor:
             "js_runtimes": js_runtimes,
             "remote_components": {"ejs:github"},
         }
+        proxy_url = (getattr(config, "YTDLP_PROXY", "") or "").strip()
+        if proxy_url:
+            opts["proxy"] = proxy_url
         opts.update(cls._ydl_cookie_opts())
         return opts
 
@@ -82,12 +85,19 @@ class PodcastExtractor:
         """Returns sanitized status of server-side YouTube cookies (never exposes secret cookie contents)."""
         resolved = cls.resolve_cookies_path()
         if not resolved:
-            return {"configured": False, "path": str(config.STORAGE_DIR / "youtube_cookies.txt"), "cookie_count": 0}
+            return {"configured": False, "signed_in": False, "path": str(config.STORAGE_DIR / "youtube_cookies.txt"), "cookie_count": 0}
         try:
             lines = [ln for ln in resolved.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip() and not ln.strip().startswith("#")]
-            return {"configured": len(lines) > 0, "path": resolved.name, "cookie_count": len(lines)}
+            names = set()
+            for ln in lines:
+                parts = ln.split("\t")
+                if len(parts) >= 6:
+                    names.add(parts[5].strip())
+            auth_keys = {"SAPISID", "SID", "HSID", "SSID", "APISID", "LOGIN_INFO", "__Secure-1PSID", "__Secure-3PSID"}
+            signed_in = bool(names & auth_keys)
+            return {"configured": len(lines) > 0, "signed_in": signed_in, "path": resolved.name, "cookie_count": len(lines)}
         except Exception:
-            return {"configured": False, "path": str(config.STORAGE_DIR / "youtube_cookies.txt"), "cookie_count": 0}
+            return {"configured": False, "signed_in": False, "path": str(config.STORAGE_DIR / "youtube_cookies.txt"), "cookie_count": 0}
 
     @classmethod
     def save_cookies_text(cls, raw_text: str) -> Dict[str, Any]:
@@ -108,7 +118,10 @@ class PodcastExtractor:
             os.chmod(target, 0o600)
         except Exception:
             pass
-        return cls.get_cookies_status()
+        status = cls.get_cookies_status()
+        if not status.get("signed_in"):
+            db.log("WARNING", "PodcastExtractor", "Saved YouTube cookies contain no signed-in Google/YouTube auth tokens (SID/SAPISID/LOGIN_INFO).")
+        return status
 
     @classmethod
     def clear_cookies(cls) -> bool:
@@ -426,12 +439,17 @@ class PodcastExtractor:
                 bot_blocked = True
             db.log("WARNING", "PodcastExtractor", f"yt-dlp metadata warning for {video_id}: {e}")
 
-        if bot_blocked and not info:
-            has_cookies = bool(self._ydl_cookie_opts())
-            if has_cookies:
+        if bot_blocked and not (info.get("formats") or []):
+            ck_stat = self.get_cookies_status()
+            if ck_stat.get("configured") and not ck_stat.get("signed_in"):
                 raise ValueError(
-                    "YouTube rejected the current cookies ('Sign in to confirm you're not a bot'). "
-                    "Re-export fresh Netscape cookies.txt while signed in to YouTube and update it in Podcast Options -> YouTube Cookies."
+                    "Uploaded cookies.txt has no signed-in YouTube session (missing SID/SAPISID/LOGIN_INFO). "
+                    "Sign in to youtube.com in Incognito first, re-export cookies.txt, and save it in More Options."
+                )
+            if ck_stat.get("configured"):
+                raise ValueError(
+                    "YouTube rejected/blocked requests from this cloud server IP even with cookies ('Sign in to confirm you're not a bot'). "
+                    "Either export fresh Incognito cookies, configure YTDLP_PROXY in .env, or run Podcast Shorts locally on your PC."
                 )
             raise ValueError(
                 "YouTube requires sign-in cookies from this cloud server IP ('Sign in to confirm you're not a bot'). "

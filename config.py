@@ -71,6 +71,7 @@ PODCAST_AUTO_LANGUAGE = os.getenv("PODCAST_AUTO_LANGUAGE", "dual").strip().lower
 PODCAST_CHANNELS_RAW = os.getenv("PODCAST_CHANNELS", "")
 PODCAST_CHANNELS = [c.strip() for c in PODCAST_CHANNELS_RAW.split(",") if c.strip()]
 YOUTUBE_COOKIES_FILE = os.getenv("YOUTUBE_COOKIES_FILE", "youtube_cookies.txt").strip()
+YTDLP_PROXY = os.getenv("YTDLP_PROXY", "").strip()
 
 # Voice, Visual Style & Typography Dynamic Rotation
 # VIDEO_STYLE: "daily_alternating" (rotates vox_collage -> explainer -> zack_3d -> saas_launch), or fixed style / "custom:<slug>"

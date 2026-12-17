@@ -1262,7 +1262,7 @@
     <section id="podcast-panel" class="podcast-panel" aria-label="YouTube Podcast to Shorts Studio">
       <div class="creator-header">
         <div class="creator-title-group">
-          <h2>🎙️ YouTube Podcast-to-Shorts Generator <span class="badge" style="background: rgba(0, 229, 255, 0.14); color: var(--color-brand-cyan); border: 1px solid rgba(0, 229, 255, 0.35);">SPEAKER-TRACKED 9:16 SHORTS</span> <span id="badge-yt-cookies" class="badge tabular" style="background: {% if state.podcast_cookies and state.podcast_cookies.configured %}rgba(16, 185, 129, 0.14){% else %}rgba(245, 158, 11, 0.14){% endif %}; color: {% if state.podcast_cookies and state.podcast_cookies.configured %}#34d399{% else %}#fbbf24{% endif %}; border: 1px solid {% if state.podcast_cookies and state.podcast_cookies.configured %}rgba(16, 185, 129, 0.35){% else %}rgba(245, 158, 11, 0.35){% endif %};">{% if state.podcast_cookies and state.podcast_cookies.configured %}🍪 YT Cookies Ready ({{ state.podcast_cookies.cookie_count }}){% else %}🍪 YT Cookies Not Set{% endif %}</span></h2>
+          <h2>🎙️ YouTube Podcast-to-Shorts Generator <span class="badge" style="background: rgba(0, 229, 255, 0.14); color: var(--color-brand-cyan); border: 1px solid rgba(0, 229, 255, 0.35);">SPEAKER-TRACKED 9:16 SHORTS</span> <span id="badge-yt-cookies" class="badge tabular" style="background: {% if state.podcast_cookies and state.podcast_cookies.configured and state.podcast_cookies.signed_in %}rgba(16, 185, 129, 0.14){% else %}rgba(245, 158, 11, 0.14){% endif %}; color: {% if state.podcast_cookies and state.podcast_cookies.configured and state.podcast_cookies.signed_in %}#34d399{% else %}#fbbf24{% endif %}; border: 1px solid {% if state.podcast_cookies and state.podcast_cookies.configured and state.podcast_cookies.signed_in %}rgba(16, 185, 129, 0.35){% else %}rgba(245, 158, 11, 0.35){% endif %};">{% if state.podcast_cookies and state.podcast_cookies.configured and state.podcast_cookies.signed_in %}🍪 YT Cookies Ready ({{ state.podcast_cookies.cookie_count }}){% elif state.podcast_cookies and state.podcast_cookies.configured %}⚠️ Cookies Signed-Out ({{ state.podcast_cookies.cookie_count }}){% else %}🍪 YT Cookies Not Set{% endif %}</span></h2>
           <p>Paste any YouTube podcast link to crop a speaker-tracked 9:16 Short keeping the real speakers' original voice and word-synced captions.</p>
         </div>
       </div>
@@ -2465,11 +2465,16 @@
     function updateCookiesBadge(info) {
       const b = document.getElementById("badge-yt-cookies");
       if (!b || !info) return;
-      if (info.configured) {
+      if (info.configured && info.signed_in) {
         b.style.background = "rgba(16, 185, 129, 0.14)";
         b.style.color = "#34d399";
         b.style.borderColor = "rgba(16, 185, 129, 0.35)";
         b.textContent = `🍪 YT Cookies Ready (${info.cookie_count || 0})`;
+      } else if (info.configured) {
+        b.style.background = "rgba(245, 158, 11, 0.14)";
+        b.style.color = "#fbbf24";
+        b.style.borderColor = "rgba(245, 158, 11, 0.35)";
+        b.textContent = `⚠️ Cookies Signed-Out (${info.cookie_count || 0})`;
       } else {
         b.style.background = "rgba(245, 158, 11, 0.14)";
         b.style.color = "#fbbf24";
@@ -2508,7 +2513,11 @@
         if (resp.ok) {
           if (ta) ta.value = "";
           updateCookiesBadge(data);
-          showPodcastToast(data.message || "YouTube cookies saved!");
+          if (data.signed_in) {
+            showPodcastToast(data.message || "YouTube cookies saved!");
+          } else {
+            showPodcastToast("Saved cookies.txt, but NO YouTube sign-in session (SID/SAPISID) was found — sign in to YouTube before exporting cookies!", true);
+          }
         } else {
           showPodcastToast(data.message || "Invalid cookies.txt format.", true);
         }

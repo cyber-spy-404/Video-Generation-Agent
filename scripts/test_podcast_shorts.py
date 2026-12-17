@@ -539,7 +539,10 @@ def test_manual_podcast_publish_flow():
                  patch.object(_cfg, "YOUTUBE_COOKIES_FILE", "youtube_cookies.txt"):
                 sample_netscape = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2147483647\tCONSENT\tYES+1\n"
                 r_save = client.post("/api/podcast/cookies", json={"cookies_text": sample_netscape})
-                assert r_save.status_code == 200 and r_save.json()["configured"] is True
+                assert r_save.status_code == 200 and r_save.json()["configured"] is True and r_save.json()["signed_in"] is False
+                signed_netscape = sample_netscape + ".youtube.com\tTRUE\t/\tTRUE\t2147483647\tSAPISID\tdummy\n"
+                r_save2 = client.post("/api/podcast/cookies", json={"cookies_text": signed_netscape})
+                assert r_save2.status_code == 200 and r_save2.json()["signed_in"] is True
                 assert podcast_extractor._ydl_cookie_opts().get("cookiefile")
                 assert "node" in podcast_extractor._ydl_common_opts().get("js_runtimes", {})
                 r_del = client.delete("/api/podcast/cookies")
