@@ -232,6 +232,10 @@ def test_dashboard_podcast_endpoints():
         "select-podcast-language",
         "select-podcast-style",
         "podcast-advanced-options",
+        "btn-queue-podcast",
+        "podcast-queue-box",
+        "card-podcast-timer",
+        "countdown-podcast",
         "modal-btn-download",
         "modal-edition-tabs"
     ]:
@@ -299,6 +303,174 @@ def test_dashboard_podcast_endpoints():
     print("[+] Dashboard UI & Podcast API endpoints passed!")
 
 
+def test_thumbnail_generation_and_platform_delivery():
+    print("[5] Testing 9:16 Cover Thumbnail generation & YT/IG/FB attachment hooks...")
+    import tempfile
+    from unittest.mock import MagicMock
+    from PIL import Image
+    from modules.thumbnail_generator import thumbnail_generator
+    from modules.youtube_uploader import youtube_uploader
+    from modules.instagram_uploader import instagram_uploader
+    from modules.facebook_uploader import facebook_uploader
+
+    demo_mp4 = BASE_DIR / "storage" / "videos" / "demo_podcast_w-9tTQZm1Zk.mp4"
+    src_video = str(demo_mp4) if demo_mp4.exists() else None
+
+    with tempfile.TemporaryDirectory() as tmpd:
+        for idx, style_key in enumerate(["vox_collage", "explainer", "zack_3d", "saas_launch", "dark_cyber", "orion_billboard"], start=1):
+            out_jpg = str(Path(tmpd) / f"thumb_test_{idx}.jpg")
+            res_path = thumbnail_generator.generate_thumbnail(
+                job_id=9900 + idx,
+                video_path=src_video if style_key == "orion_billboard" else None,
+                title=f"Breaking Test Headline #{idx}: AI Security Architecture",
+                category="Frontier AI" if idx % 2 else "Offensive Cybersecurity",
+                hook="Look at what happened inside this model",
+                style_id=style_key,
+                source_type="podcast" if style_key == "orion_billboard" else "article",
+                persons_label="Host & Guest" if style_key == "orion_billboard" else "",
+                output_path=out_jpg,
+            )
+            assert res_path and Path(res_path).exists()
+            size_bytes = Path(res_path).stat().st_size
+            assert 5_000 < size_bytes <= 1_900_000, f"Unexpected thumbnail size {size_bytes}"
+            with Image.open(res_path) as im:
+                assert im.size == (1080, 1920), f"Expected 1080x1920, got {im.size}"
+                assert im.format == "JPEG"
+
+        sample_thumb = str(Path(tmpd) / "thumb_test_6.jpg")
+
+        # Save one persistent preview thumbnail under storage/thumbnails/thumb_9902.jpg if demo mp4 exists
+        if src_video:
+            real_thumb = thumbnail_generator.generate_thumbnail(
+                job_id=9902,
+                video_path=src_video,
+                title="Why Founders Fail With AI Agents",
+                category="Podcast",
+                style_id="orion_billboard",
+                source_type="podcast",
+                persons_label="Host & Guest",
+            )
+            assert real_thumb and Path(real_thumb).exists()
+
+        # Verify YouTube thumbnails().set(...) is called when thumbnail_path provided
+        mock_yt = MagicMock()
+        mock_insert = MagicMock()
+        mock_insert.next_chunk.return_value = (None, {"id": "ytVid123"})
+        mock_yt.videos.return_value.insert.return_value = mock_insert
+        with patch.object(youtube_uploader, "enabled", True), \
+             patch.object(youtube_uploader, "get_authenticated_service", return_value=mock_yt), \
+             patch("modules.youtube_uploader.MediaFileUpload", return_value=MagicMock()):
+            yt_res = youtube_uploader.upload_short(
+                video_path=sample_thumb,  # mocked MediaFileUpload won't read bytes
+                title="Thumb Test Short",
+                description="desc",
+                tags=["ai"],
+                immediate=True,
+                thumbnail_path=sample_thumb,
+            )
+            assert yt_res and yt_res["id"] == "ytVid123"
+            mock_yt.thumbnails.return_value.set.assert_called_once()
+
+        # Verify Instagram Graph API includes cover_url when thumbnail_url passed
+        mock_resp_init = MagicMock(status_code=200)
+        mock_resp_init.json.return_value = {"id": "igCont1", "uri": "https://rupload.facebook.com/x"}
+        mock_resp_pub = MagicMock(status_code=200)
+        mock_resp_pub.json.return_value = {"id": "igPost1"}
+        with patch.object(instagram_uploader, "account_id", "12345"), \
+             patch.object(instagram_uploader, "access_token", "tok123"), \
+             patch("modules.instagram_uploader.requests.post", side_effect=[mock_resp_init, MagicMock(status_code=200), mock_resp_pub]) as m_ig_post:
+            ig_res = instagram_uploader.post_reel_via_graph_api(
+                public_video_url="https://example.com/v.mp4",
+                caption="cap",
+                thumbnail_url="https://example.com/cover.jpg",
+            )
+            # Note post_reel_via_graph_api polls GET status before publish POST; check first POST data payload
+            first_payload = m_ig_post.call_args_list[0].kwargs["data"]
+            assert first_payload.get("cover_url") == "https://example.com/cover.jpg"
+
+        # Verify Facebook _attach_thumbnail posts to /{video_id}/thumbnails
+        mock_fb_post = MagicMock(status_code=200)
+        with patch("modules.facebook_uploader.requests.post", return_value=mock_fb_post) as m_fb_post:
+            ok_fb = facebook_uploader._attach_thumbnail("fbVid99", sample_thumb, "fb_tok")
+            assert ok_fb is True
+            assert "/fbVid99/thumbnails" in m_fb_post.call_args.args[0]
+            assert m_fb_post.call_args.kwargs["data"]["is_preferred"] == "true"
+
+    print("[+] 9:16 Cover Thumbnail generation & YT/IG/FB delivery hooks passed!")
+
+
+def test_podcast_2x_schedule_and_queue_isolation():
+    print("[6] Testing 2x/day Podcast schedule (10:30/17:30 IST), queue API & DB cap isolation...")
+    from fastapi.testclient import TestClient
+    from modules.timing_manager import TimingManager
+    from modules.database import db
+    from modules.dashboard import app
+    from modules.pipeline import pipeline
+
+    tm = TimingManager()
+    summary = tm.get_status_summary()
+    assert summary["podcast_best_times_ist"] == ["10:30", "17:30"]
+    assert "IST" in summary["next_podcast_slot_ist"]
+
+    # DB isolation check: insert temporary news + podcast rows and verify counts are strictly isolated
+    today_prefix = tm.now_ist().strftime("%Y-%m-%d")
+    base_news_cnt = db.get_completed_videos_count_today(today_prefix)
+    base_pod_cnt = db.get_completed_podcast_shorts_count_today(today_prefix)
+
+    pod_job = db.create_video_job(title="Isolation Podcast Short", article_url="podcast://isoTestVid99/1/99999")
+    news_job = db.create_video_job(title="Isolation News Short", article_url="https://example.com/iso-news-99")
+    q_id = None
+    try:
+        db.update_video(pod_job, source_type="podcast", podcast_url="https://youtu.be/isoTestVid99", status="completed")
+        db.update_video(news_job, source_type="article", status="completed")
+
+        assert db.get_completed_podcast_shorts_count_today(today_prefix) == base_pod_cnt + 1
+        assert db.get_completed_videos_count_today(today_prefix) == base_news_cnt + 1
+        assert db.has_processed_podcast_video("isoTestVid99") is True
+
+        # Queue API CRUD check
+        client = TestClient(app)
+        r_add = client.post("/api/podcast/queue", json={"url": "https://youtu.be/w-9tTQZm1Zk?t=120", "title": "Queued Test Podcast"})
+        assert r_add.status_code == 200
+        q_id = r_add.json()["item_id"]
+
+        r_list = client.get("/api/podcast/queue")
+        assert r_list.status_code == 200
+        assert any(it["id"] == q_id for it in r_list.json()["items"])
+
+        r_state = client.get("/api/system-state")
+        assert r_state.status_code == 200
+        assert "podcast_today" in r_state.json()
+        assert "max_podcast_shorts_per_day" in r_state.json()
+
+        r_del = client.delete(f"/api/podcast/queue/{q_id}")
+        assert r_del.status_code == 200
+        q_id = None
+
+        # Verify run_podcast_cycle uses RSS candidate when queue empty
+        with patch("modules.researcher.researcher.fetch_podcast_candidates", return_value=[{
+            "video_id": "freshRss123",
+            "url": "https://www.youtube.com/watch?v=freshRss123",
+            "title": "Fresh RSS Episode",
+            "channel": "Lex Fridman Podcast",
+        }]), \
+             patch.object(db, "get_next_queued_podcast", return_value=None), \
+             patch.object(db, "get_completed_podcast_shorts_count_today", return_value=0), \
+             patch.object(db, "has_processed_podcast_video", return_value=False), \
+             patch.object(pipeline, "create_shorts_from_podcast", return_value=[{"id": 1}]) as m_create:
+            produced = pipeline.run_podcast_cycle(limit=1)
+            assert produced == 1
+            assert m_create.call_args.kwargs["auto_publish"] is True
+            assert m_create.call_args.kwargs["youtube_url"] == "https://www.youtube.com/watch?v=freshRss123"
+    finally:
+        if q_id:
+            db.delete_podcast_queue_item(q_id)
+        db.delete_video(pod_job)
+        db.delete_video(news_job)
+
+    print("[+] 2x/day Podcast schedule, queue API & DB cap isolation passed!")
+
+
 if __name__ == "__main__":
     print("======================================================================")
     print("🧪 TESTING YOUTUBE PODCAST-TO-SHORTS GENERATOR & UI")
@@ -307,6 +479,8 @@ if __name__ == "__main__":
     test_caption_parsing_and_highlight_mining()
     test_orion_and_podcast_styles()
     test_dashboard_podcast_endpoints()
+    test_thumbnail_generation_and_platform_delivery()
+    test_podcast_2x_schedule_and_queue_isolation()
     print("======================================================================")
-    print("✅ ALL PODCAST-TO-SHORTS TESTS PASSED!")
+    print("✅ ALL PODCAST-TO-SHORTS & THUMBNAIL TESTS PASSED!")
     print("======================================================================")

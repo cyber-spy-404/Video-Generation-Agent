@@ -15,6 +15,7 @@ STORAGE_DIR = BASE_DIR / "storage"
 VIDEOS_DIR = STORAGE_DIR / "videos"
 AUDIO_DIR = STORAGE_DIR / "audio"
 SUBTITLES_DIR = STORAGE_DIR / "subtitles"
+THUMBNAILS_DIR = STORAGE_DIR / "thumbnails"
 CACHE_DIR = STORAGE_DIR / "cache"
 ASSETS_DIR = BASE_DIR / "assets"
 FONTS_DIR = ASSETS_DIR / "fonts"
@@ -23,7 +24,7 @@ TEMPLATES_DIR = ASSETS_DIR / "templates"
 LOGS_DIR = BASE_DIR / "logs"
 
 # Ensure all critical runtime directories exist
-for directory in [VIDEOS_DIR, AUDIO_DIR, SUBTITLES_DIR, CACHE_DIR, FONTS_DIR, AUDIO_SFX_DIR, TEMPLATES_DIR, LOGS_DIR]:
+for directory in [VIDEOS_DIR, AUDIO_DIR, SUBTITLES_DIR, THUMBNAILS_DIR, CACHE_DIR, FONTS_DIR, AUDIO_SFX_DIR, TEMPLATES_DIR, LOGS_DIR]:
     directory.mkdir(parents=True, exist_ok=True)
 
 # Database
@@ -58,6 +59,18 @@ YOUTUBE_SCHEDULE_MODE = os.getenv("YOUTUBE_SCHEDULE_MODE", "immediate").lower() 
 INSTAGRAM_FB_POST_TIMES_IST_RAW = os.getenv("INSTAGRAM_FB_POST_TIMES_IST", "13:00,20:00")
 INSTAGRAM_FB_POST_TIMES_IST = [t.strip() for t in INSTAGRAM_FB_POST_TIMES_IST_RAW.split(",") if t.strip()]
 INSTAGRAM_FB_SCHEDULE_MODE = os.getenv("INSTAGRAM_FB_SCHEDULE_MODE", "immediate").lower()  # "immediate" (direct live) or "scheduled" (IST peak slots)
+
+# Autonomous 2x/Day Podcast Shorts Schedule (IST)
+PODCAST_AUTO_POST = os.getenv("PODCAST_AUTO_POST", "true").lower() in ("true", "1", "yes")
+MAX_PODCAST_SHORTS_PER_DAY = int(os.getenv("MAX_PODCAST_SHORTS_PER_DAY", "2"))
+PODCAST_POST_TIMES_IST_RAW = os.getenv("PODCAST_POST_TIMES_IST", "10:30,17:30")
+PODCAST_POST_TIMES_IST = [t.strip() for t in PODCAST_POST_TIMES_IST_RAW.split(",") if t.strip()]
+PODCAST_AUTO_STYLE = os.getenv("PODCAST_AUTO_STYLE", "orion_billboard").strip().lower()
+PODCAST_AUTO_AUDIO_MODE = os.getenv("PODCAST_AUTO_AUDIO_MODE", "original_podcast_audio").strip().lower()
+PODCAST_AUTO_LANGUAGE = os.getenv("PODCAST_AUTO_LANGUAGE", "dual").strip().lower()
+PODCAST_CHANNELS_RAW = os.getenv("PODCAST_CHANNELS", "")
+PODCAST_CHANNELS = [c.strip() for c in PODCAST_CHANNELS_RAW.split(",") if c.strip()]
+YOUTUBE_COOKIES_FILE = os.getenv("YOUTUBE_COOKIES_FILE", "youtube_cookies.txt").strip()
 
 # Voice, Visual Style & Typography Dynamic Rotation
 # VIDEO_STYLE: "daily_alternating" (rotates vox_collage -> explainer -> zack_3d -> saas_launch), or fixed style / "custom:<slug>"

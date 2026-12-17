@@ -1293,6 +1293,10 @@
             🔍 Analyze Highlights
           </button>
 
+          <button type="button" id="btn-queue-podcast" class="btn btn-secondary" onclick="queuePodcastForSchedule()" title="Add this podcast URL to the 2x/day scheduled IST drop queue (10:30 &amp; 17:30 IST)">
+            📅 Queue 2x/Day
+          </button>
+
           <button type="submit" id="btn-create-podcast" class="btn btn-podcast">
             ⚡ Create Podcast Short
           </button>
@@ -1420,6 +1424,38 @@
 
         <div id="podcast-highlights-grid" class="highlights-grid"></div>
       </div>
+
+      <!-- 2x/Day Scheduled Podcast Queue -->
+      <div id="podcast-queue-box" style="margin-top: 4px; padding: 14px 16px; border-radius: 12px; background: rgba(10, 16, 30, 0.58); border: 1px solid rgba(255, 255, 255, 0.08); display: flex; flex-direction: column; gap: 10px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <strong style="font-size: 13px; color: var(--color-text-primary);">📅 2x/Day Podcast Shorts Schedule Queue</strong>
+            <span class="badge tabular" style="background: rgba(16, 185, 129, 0.14); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);">
+              {{ (state.config.podcast_slots_ist or ['10:30', '17:30']) | join(' IST & ') }} IST
+            </span>
+          </div>
+          <button type="button" id="btn-run-podcast-autopilot" class="btn btn-secondary" onclick="runPodcastAutopilotNow()" style="min-height: 44px; padding: 8px 14px; font-size: 13px;">
+            🚀 Run Podcast Drop Now
+          </button>
+        </div>
+        <div id="podcast-queue-list" style="display: flex; flex-direction: column; gap: 8px;">
+          {% if state.podcast_queue and state.podcast_queue|length > 0 %}
+            {% for item in state.podcast_queue %}
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.06);">
+              <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+                <span style="font-size: 13px; font-weight: 600; color: var(--color-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ item.title or item.youtube_url }}</span>
+                <span class="tabular" style="font-size: 11px; color: var(--color-text-muted);">{{ item.style }} • {{ item.audio_mode }} • {{ item.status|upper }}</span>
+              </div>
+              <button type="button" class="link-pill" onclick="removeQueuedPodcast({{ item.id }})" style="min-height: 36px; color: #f87171; border-color: rgba(239, 68, 68, 0.3); background: rgba(239, 68, 68, 0.08);" aria-label="Remove queued podcast">🗑️ Remove</button>
+            </div>
+            {% endfor %}
+          {% else %}
+            <div style="font-size: 12px; color: var(--color-text-secondary); line-height: 1.5;">
+              Queue empty — autopilot picks top AI/Tech episodes (Lex Fridman, Dwarkesh, YC, All-In, Raj Shamani, No Priors) automatically at 10:30 IST &amp; 17:30 IST. Paste any link above and click <strong>📅 Queue 2x/Day</strong> to prioritize it!
+            </div>
+          {% endif %}
+        </div>
+      </div>
     </section>
 
     <!-- 1. Interactive On-Demand Creator Studio -->
@@ -1517,6 +1553,21 @@
         <div class="card-detail">
           <span>• Frontier AI Drop: <strong>{% if state.has_ai %}Completed ✅{% else %}Pending ⏳{% endif %}</strong></span>
           <span>• Offensive Cyber Drop: <strong>{% if state.has_cyber %}Completed ✅{% else %}Pending ⏳{% endif %}</strong></span>
+        </div>
+      </div>
+
+      <!-- 2x/Day Podcast Shorts Autopilot -->
+      <div id="card-podcast-timer" class="schedule-card" style="border-color: rgba(16, 185, 129, 0.25);">
+        <div class="card-top">
+          <span class="card-tag">🎙️ Podcast Shorts (2x/Day IST)</span>
+          <span class="badge tabular" id="badge-podcast-cap" style="background: rgba(16, 185, 129, 0.15); color: #34d399;">Today: {{ state.podcast_today }} / {{ state.max_podcast_shorts_per_day }}</span>
+        </div>
+        <div class="countdown-display tabular" id="countdown-podcast">
+          {{ state.schedule.podcast_countdown }}
+        </div>
+        <div class="card-detail">
+          <span>Target Windows: <strong>10:30 IST &amp; 17:30 IST</strong></span>
+          <span>Next Podcast Drop: <strong id="next-podcast-slot">{{ state.schedule.next_podcast_slot_ist }}</strong></span>
         </div>
       </div>
     </section>
@@ -1629,11 +1680,16 @@
               <td class="tabular" style="color: var(--color-text-secondary); font-size: 13px;">
                 {{ v.created_at[:16].replace('T', ' ') }}
               </td>
-              <td style="font-weight: 600; max-width: 320px;">
-                {% if v.source_type == 'podcast' %}
-                <span class="badge" style="background: rgba(232, 121, 249, 0.14); color: #e879f9; border: 1px solid rgba(232, 121, 249, 0.3); margin-right: 4px;">🎙️ PODCAST{% if v.clip_range %} {{ v.clip_range }}{% endif %}</span>
-                {% endif %}
-                {{ v.title }}
+              <td style="font-weight: 600; max-width: 340px;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <img src="/api/video/{{ v.id }}/thumbnail" alt="" loading="lazy" style="width: 32px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); flex-shrink: 0; background: #0a101e;" onerror="this.style.display='none'" />
+                  <div style="min-width: 0;">
+                    {% if v.source_type == 'podcast' %}
+                    <span class="badge" style="background: rgba(232, 121, 249, 0.14); color: #e879f9; border: 1px solid rgba(232, 121, 249, 0.3); margin-right: 4px;">🎙️ PODCAST{% if v.clip_range %} {{ v.clip_range }}{% endif %}</span>
+                    {% endif %}
+                    {{ v.title }}
+                  </div>
+                </div>
               </td>
               <td>
                 <span class="badge badge-status-{{ v.status }}">
@@ -2285,6 +2341,98 @@
       });
     }
 
+    function renderPodcastQueueItems(items) {
+      const container = document.getElementById("podcast-queue-list");
+      if (!container) return;
+      if (!Array.isArray(items) || items.length === 0) {
+        container.innerHTML = `<div style="font-size: 12px; color: var(--color-text-secondary); line-height: 1.5;">Queue empty — autopilot picks top AI/Tech episodes (Lex Fridman, Dwarkesh, YC, All-In, Raj Shamani, No Priors) automatically at 10:30 IST &amp; 17:30 IST. Paste any link above and click <strong>📅 Queue 2x/Day</strong> to prioritize it!</div>`;
+        return;
+      }
+      container.innerHTML = items.map(item => `
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.06);">
+          <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+            <span style="font-size: 13px; font-weight: 600; color: var(--color-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(item.title || item.youtube_url || '')}</span>
+            <span class="tabular" style="font-size: 11px; color: var(--color-text-muted);">${escapeHtml(item.style || '')} • ${escapeHtml(item.audio_mode || '')} • ${escapeHtml((item.status || 'queued').toUpperCase())}</span>
+          </div>
+          <button type="button" class="link-pill" onclick="removeQueuedPodcast(${item.id})" style="min-height: 36px; color: #f87171; border-color: rgba(239, 68, 68, 0.3); background: rgba(239, 68, 68, 0.08);" aria-label="Remove queued podcast">🗑️ Remove</button>
+        </div>
+      `).join("");
+    }
+
+    async function refreshPodcastQueue() {
+      try {
+        const resp = await fetch("/api/podcast/queue");
+        if (!resp.ok) return;
+        const data = await resp.json();
+        renderPodcastQueueItems(data.items || []);
+        const capEl = document.getElementById("badge-podcast-cap");
+        if (capEl && typeof data.podcast_today === "number") {
+          capEl.textContent = `Today: ${data.podcast_today} / ${data.max_podcast_shorts_per_day || 2}`;
+        }
+      } catch (e) {}
+    }
+
+    async function queuePodcastForSchedule() {
+      const url = document.getElementById("input-podcast-url").value.trim();
+      const check = validatePodcastUrlField(true);
+      if (!url || !check.valid) {
+        showPodcastToast("Paste a valid YouTube link first to add it to the 2x/day queue.", true);
+        return;
+      }
+      const btn = document.getElementById("btn-queue-podcast");
+      if (btn) btn.disabled = true;
+      try {
+        const opts = collectPodcastStyleOptions();
+        const resp = await fetch("/api/podcast/queue", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url,
+            title: analyzedPodcastState?.podcast?.title || "",
+            visual_style: opts.visual_style,
+            audio_mode: opts.audio_mode,
+            language_mode: opts.language_mode
+          })
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+          renderPodcastQueueItems(data.items || []);
+          showPodcastToast(data.message || "Queued for 2x/day Podcast Shorts drops!");
+        } else {
+          showPodcastToast(data.message || "Could not queue podcast URL.", true);
+        }
+      } catch (err) {
+        showPodcastToast("Network error: " + err.message, true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function removeQueuedPodcast(itemId) {
+      try {
+        const resp = await fetch(`/api/podcast/queue/${itemId}`, { method: "DELETE" });
+        if (resp.ok) {
+          const data = await resp.json();
+          renderPodcastQueueItems(data.items || []);
+        }
+      } catch (e) {}
+    }
+
+    async function runPodcastAutopilotNow() {
+      const btn = document.getElementById("btn-run-podcast-autopilot");
+      if (btn) btn.disabled = true;
+      try {
+        const resp = await fetch("/api/podcast/run-now", { method: "POST" });
+        const data = await resp.json();
+        showPodcastToast(data.message || "Podcast Autopilot cycle started!", !resp.ok);
+        refreshPodcastQueue();
+      } catch (err) {
+        showPodcastToast("Failed to trigger Podcast Autopilot: " + err.message, true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
     async function changeVideoStyle(styleVal) {
       try {
         const resp = await fetch("/api/video-style", {
@@ -2522,6 +2670,7 @@
 
       document.getElementById("modal-job-id").textContent = jobId;
       videoSource.src = `/api/video/${jobId}/stream?edition=global`;
+      videoPlayer.poster = `/api/video/${jobId}/thumbnail?v=${Date.now()}`;
       if (downloadBtn) {
         downloadBtn.href = `/api/video/${jobId}/download?edition=global`;
       }
@@ -2909,7 +3058,12 @@
           return `<tr>
             <td class="tabular">#${v.id}</td>
             <td class="tabular" style="color: var(--color-text-secondary); font-size: 13px;">${dateStr}</td>
-            <td style="font-weight: 600; max-width: 320px;">${podBadge}${escapeHtml(v.title || '')}</td>
+            <td style="font-weight: 600; max-width: 340px;">
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <img src="/api/video/${v.id}/thumbnail" alt="" loading="lazy" style="width: 32px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); flex-shrink: 0; background: #0a101e;" onerror="this.style.display='none'" />
+                <div style="min-width: 0;">${podBadge}${escapeHtml(v.title || '')}</div>
+              </div>
+            </td>
             <td><span class="badge badge-status-${v.status}">${(v.status || '').toUpperCase()}</span></td>
             <td>
               <div style="display: inline-flex; gap: 6px; align-items: center;">
@@ -2944,6 +3098,14 @@
             document.getElementById("countdown-ig").textContent = data.schedule.instagram_countdown;
             document.getElementById("next-yt-slot").textContent = data.schedule.next_youtube_slot_utc;
             document.getElementById("next-ig-slot").textContent = data.schedule.next_instagram_slot_ist;
+            const podCd = document.getElementById("countdown-podcast");
+            const podNext = document.getElementById("next-podcast-slot");
+            if (podCd && data.schedule.podcast_countdown) podCd.textContent = data.schedule.podcast_countdown;
+            if (podNext && data.schedule.next_podcast_slot_ist) podNext.textContent = data.schedule.next_podcast_slot_ist;
+          }
+          const podCap = document.getElementById("badge-podcast-cap");
+          if (podCap && typeof data.podcast_today === "number") {
+            podCap.textContent = `Today: ${data.podcast_today} / ${data.max_podcast_shorts_per_day || 2}`;
           }
           if (data.stats) {
             document.getElementById("stat-articles").textContent = data.stats.total_articles;

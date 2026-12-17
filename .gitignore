@@ -102,3 +102,7 @@ scratch/
 tmp/
 temp/
 
+# Runtime thumbnails & YouTube cookies
+storage/thumbnails/
+*cookies*.txt
+

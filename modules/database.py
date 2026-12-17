@@ -88,11 +88,32 @@ class Database:
                 "podcast_url",
                 "clip_range",
                 "language_mode",
+                "thumbnail_path",
+                "thumbnail_url",
             ]:
                 try:
                     cursor.execute(f"ALTER TABLE videos ADD COLUMN {col} TEXT;")
                 except Exception:
                     pass
+
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS podcast_queue (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    youtube_url TEXT NOT NULL,
+                    video_id TEXT,
+                    title TEXT,
+                    channel TEXT,
+                    style TEXT DEFAULT 'VOX_COLLAGE',
+                    audio_mode TEXT DEFAULT 'both',
+                    language TEXT DEFAULT 'auto',
+                    start_sec INTEGER,
+                    end_sec INTEGER,
+                    status TEXT DEFAULT 'queued',
+                    error_message TEXT,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
 
             conn.commit()
 
@@ -176,7 +197,9 @@ class Database:
                 """
                 SELECT a.category FROM videos v
                 LEFT JOIN articles a ON v.article_url = a.url
-                WHERE v.status = 'completed' AND (v.created_at LIKE ? OR v.updated_at LIKE ?)
+                WHERE v.status = 'completed'
+                  AND (v.source_type IS NULL OR v.source_type != 'podcast')
+                  AND (v.created_at LIKE ? OR v.updated_at LIKE ?)
                 """,
                 (f"{date_prefix}%", f"{date_prefix}%")
             )
@@ -242,17 +265,59 @@ class Database:
             return [dict(row) for row in cursor.fetchall()]
 
     def get_completed_videos_count_today(self, date_prefix: Optional[str] = None) -> int:
-        """Counts how many completed videos were created/published on a given date (default: today)."""
+        """Counts how many completed non-podcast videos were created/published on a given date (default: today)."""
         if not date_prefix:
             date_prefix = datetime.now().strftime("%Y-%m-%d")
         with self.get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT COUNT(*) FROM videos WHERE status = 'completed' AND (created_at LIKE ? OR updated_at LIKE ?)",
+                """
+                SELECT COUNT(*) FROM videos
+                WHERE status = 'completed'
+                  AND (source_type IS NULL OR source_type != 'podcast')
+                  AND (created_at LIKE ? OR updated_at LIKE ?)
+                """,
                 (f"{date_prefix}%", f"{date_prefix}%")
             )
             row = cursor.fetchone()
             return row[0] if row else 0
+
+    def get_completed_podcast_shorts_count_today(self, date_prefix: Optional[str] = None) -> int:
+        """Counts completed podcast shorts created/published on a given date (separate from AI/Cyber news cap)."""
+        if not date_prefix:
+            date_prefix = datetime.now().strftime("%Y-%m-%d")
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT COUNT(*) FROM videos
+                WHERE status = 'completed'
+                  AND source_type = 'podcast'
+                  AND (created_at LIKE ? OR updated_at LIKE ?)
+                """,
+                (f"{date_prefix}%", f"{date_prefix}%")
+            )
+            row = cursor.fetchone()
+            return int(row[0]) if row else 0
+
+    def has_processed_podcast_video(self, video_id: str) -> bool:
+        """Returns True if a YouTube video_id already has a non-failed podcast short row."""
+        if not video_id:
+            return False
+        pattern = f"%{video_id}%"
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT 1 FROM videos
+                WHERE source_type = 'podcast'
+                  AND (podcast_url LIKE ? OR article_url LIKE ?)
+                  AND (status IS NULL OR status NOT IN ('error', 'failed'))
+                LIMIT 1
+                """,
+                (pattern, pattern),
+            )
+            return cursor.fetchone() is not None
 
     def get_daily_video_slot(self, job_id: int) -> Optional[int]:
         """
@@ -269,7 +334,9 @@ class Database:
             cursor.execute(
                 """
                 SELECT COUNT(*) FROM videos
-                WHERE created_at LIKE ? AND id < ? AND (status IS NULL OR status NOT IN ('error', 'failed'))
+                WHERE created_at LIKE ? AND id < ?
+                  AND (source_type IS NULL OR source_type != 'podcast')
+                  AND (status IS NULL OR status NOT IN ('error', 'failed'))
                 """,
                 (f"{day_prefix}%", job_id),
             )
@@ -297,6 +364,105 @@ class Database:
                 "total_published": total_published,
                 "active_jobs": active_jobs
             }
+
+    # --- Podcast Auto-Post Queue Helpers ---
+    def add_podcast_to_queue(
+        self,
+        youtube_url: str,
+        video_id: str = "",
+        title: str = "",
+        channel: str = "",
+        style: str = "VOX_COLLAGE",
+        audio_mode: str = "both",
+        language: str = "auto",
+        start_sec: Optional[int] = None,
+        end_sec: Optional[int] = None,
+    ) -> int:
+        """Adds a YouTube podcast link to the scheduled 2x/day queue."""
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            cursor.execute(
+                """
+                INSERT INTO podcast_queue (
+                    youtube_url, video_id, title, channel, style, audio_mode,
+                    language, start_sec, end_sec, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)
+                """,
+                (
+                    youtube_url.strip(),
+                    (video_id or "").strip(),
+                    (title or "").strip(),
+                    (channel or "").strip(),
+                    style or "VOX_COLLAGE",
+                    audio_mode or "both",
+                    language or "auto",
+                    start_sec,
+                    end_sec,
+                    now_str,
+                    now_str,
+                ),
+            )
+            conn.commit()
+            return int(cursor.lastrowid)
+
+    def get_podcast_queue(self, status: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        """Lists queued/processed podcast links ordered newest-pending-first."""
+        with self.get_connection() as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.cursor()
+            if status:
+                cursor.execute(
+                    "SELECT * FROM podcast_queue WHERE status = ? ORDER BY id ASC LIMIT ?",
+                    (status, limit),
+                )
+            else:
+                cursor.execute(
+                    "SELECT * FROM podcast_queue ORDER BY CASE WHEN status='queued' THEN 0 WHEN status='processing' THEN 1 ELSE 2 END, id ASC LIMIT ?",
+                    (limit,),
+                )
+            return [dict(r) for r in cursor.fetchall()]
+
+    def get_next_queued_podcast(self) -> Optional[Dict[str, Any]]:
+        """Returns the oldest 'queued' item from podcast_queue, if any."""
+        rows = self.get_podcast_queue(status="queued", limit=1)
+        return rows[0] if rows else None
+
+    def update_podcast_queue_item(
+        self,
+        item_id: int,
+        status: Optional[str] = None,
+        title: Optional[str] = None,
+        error_message: Optional[str] = None,
+    ):
+        """Updates status/title/error_message on a queued podcast item."""
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            fields = ["updated_at = ?"]
+            values: List[Any] = [datetime.now().strftime("%Y-%m-%d %H:%M:%S")]
+            if status is not None:
+                fields.append("status = ?")
+                values.append(status)
+            if title is not None:
+                fields.append("title = ?")
+                values.append(title)
+            if error_message is not None:
+                fields.append("error_message = ?")
+                values.append(error_message)
+            values.append(item_id)
+            cursor.execute(
+                f"UPDATE podcast_queue SET {', '.join(fields)} WHERE id = ?",
+                tuple(values),
+            )
+            conn.commit()
+
+    def delete_podcast_queue_item(self, item_id: int) -> bool:
+        """Removes a queued podcast entry by id."""
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM podcast_queue WHERE id = ?", (item_id,))
+            conn.commit()
+            return cursor.rowcount > 0
 
 db = Database.get_instance()
 

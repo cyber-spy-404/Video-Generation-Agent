@@ -44,6 +44,27 @@ class FacebookUploader:
             db.log("WARNING", "Facebook", f"Could not auto-resolve Page token from /me/accounts: {e}")
         return None
 
+    def _attach_thumbnail(self, video_id: Optional[str], thumbnail_path: Optional[str], token: str) -> bool:
+        """Uploads a preferred cover thumbnail for a Facebook Page video/Reel."""
+        if not video_id or not thumbnail_path or not os.path.exists(thumbnail_path):
+            return False
+        thumb_url = f"https://graph.facebook.com/v21.0/{video_id}/thumbnails"
+        try:
+            with open(thumbnail_path, "rb") as tf:
+                resp = requests.post(
+                    thumb_url,
+                    data={"is_preferred": "true", "access_token": token},
+                    files={"source": (os.path.basename(thumbnail_path), tf, "image/jpeg")},
+                    timeout=30,
+                )
+            if resp.status_code == 200:
+                db.log("INFO", "Facebook", f"Attached custom cover thumbnail to FB video {video_id}.")
+                return True
+            db.log("WARNING", "Facebook", f"Facebook thumbnail attach HTTP {resp.status_code}: {resp.text[:160]}")
+        except Exception as e:
+            db.log("WARNING", "Facebook", f"Facebook thumbnail attach skipped: {e}")
+        return False
+
     def post_video_reel(
         self,
         video_path: str,
@@ -51,7 +72,8 @@ class FacebookUploader:
         title: str,
         script: str,
         scheduled_publish_time: Optional[int] = None,
-        immediate: bool = False
+        immediate: bool = False,
+        thumbnail_path: Optional[str] = None
     ) -> Optional[str]:
         """
         Publishes a vertical video / Reel to your Facebook Page using the Meta Graph API.
@@ -106,6 +128,7 @@ class FacebookUploader:
                 resp = requests.post(api_url, data=payload, timeout=45)
                 if resp.status_code == 200:
                     video_id = resp.json().get("id")
+                    self._attach_thumbnail(video_id, thumbnail_path, self.page_access_token)
                     fb_url = f"https://www.facebook.com/watch/?v={video_id}"
                     status_lbl = f"scheduled for IST {target_schedule_time}" if target_schedule_time else "live"
                     db.log("INFO", "Facebook", f"Facebook video ({status_lbl}) published successfully! Link: {fb_url}")
@@ -118,6 +141,7 @@ class FacebookUploader:
                             retry_resp = requests.post(api_url, data=payload, timeout=45)
                             if retry_resp.status_code == 200:
                                 video_id = retry_resp.json().get("id")
+                                self._attach_thumbnail(video_id, thumbnail_path, resolved)
                                 fb_url = f"https://www.facebook.com/watch/?v={video_id}"
                                 db.log("INFO", "Facebook", f"Facebook video published after token resolution! Link: {fb_url}")
                                 return fb_url
@@ -138,6 +162,7 @@ class FacebookUploader:
                 resp = requests.post(api_url, data=payload, files=files, timeout=120)
                 if resp.status_code == 200:
                     video_id = resp.json().get("id")
+                    self._attach_thumbnail(video_id, thumbnail_path, self.page_access_token)
                     fb_url = f"https://www.facebook.com/watch/?v={video_id}"
                     db.log("INFO", "Facebook", f"Facebook binary upload successful! Link: {fb_url}")
                     return fb_url
@@ -150,6 +175,7 @@ class FacebookUploader:
                             retry_resp = requests.post(api_url, data=payload, files={"source": video_file}, timeout=120)
                             if retry_resp.status_code == 200:
                                 video_id = retry_resp.json().get("id")
+                                self._attach_thumbnail(video_id, thumbnail_path, resolved)
                                 fb_url = f"https://www.facebook.com/watch/?v={video_id}"
                                 db.log("INFO", "Facebook", f"Facebook binary upload successful after token resolution! Link: {fb_url}")
                                 return fb_url

@@ -54,7 +54,8 @@ class InstagramUploader:
         self,
         public_video_url: str,
         caption: str,
-        scheduled_publish_time: Optional[int] = None
+        scheduled_publish_time: Optional[int] = None,
+        thumbnail_url: Optional[str] = None
     ) -> Optional[str]:
         """
         Publishes a Reel via Meta Graph API (Supports both graph.instagram.com & graph.facebook.com).
@@ -78,6 +79,8 @@ class InstagramUploader:
             "caption": caption[:2200],
             "access_token": self.access_token
         }
+        if thumbnail_url and str(thumbnail_url).startswith("http"):
+            payload["cover_url"] = str(thumbnail_url)
 
         if scheduled_publish_time:
             payload["scheduled_publish_time"] = scheduled_publish_time
@@ -140,16 +143,25 @@ class InstagramUploader:
 
         return None
 
-    def post_reel_via_instagrapi(self, video_path: str, caption: str) -> Optional[str]:
+    def post_reel_via_instagrapi(
+        self,
+        video_path: str,
+        caption: str,
+        thumbnail_path: Optional[str] = None
+    ) -> Optional[str]:
         """Publishes Reel via direct instagrapi client (personal accounts)."""
         if not self.username or not self.password:
             return None
 
         try:
+            from pathlib import Path
             from instagrapi import Client
             cl = Client()
             cl.login(self.username, self.password)
-            media = cl.clip_upload(video_path, caption=caption)
+            kwargs: Dict[str, Any] = {"caption": caption}
+            if thumbnail_path and os.path.exists(thumbnail_path):
+                kwargs["thumbnail"] = Path(thumbnail_path)
+            media = cl.clip_upload(video_path, **kwargs)
             media_code = getattr(media, "code", "")
             if media_code:
                 ig_url = f"https://www.instagram.com/reel/{media_code}/"
@@ -166,7 +178,8 @@ class InstagramUploader:
         self,
         video_path: str,
         caption: str,
-        scheduled_publish_time: Optional[int] = None
+        scheduled_publish_time: Optional[int] = None,
+        thumbnail_url: Optional[str] = None
     ) -> Optional[str]:
         """
         Publishes a Reel via Meta Graph API Resumable Binary Upload.
@@ -189,6 +202,8 @@ class InstagramUploader:
             "caption": caption[:2200],
             "access_token": self.access_token
         }
+        if thumbnail_url and str(thumbnail_url).startswith("http"):
+            payload["cover_url"] = str(thumbnail_url)
         if scheduled_publish_time:
             payload["scheduled_publish_time"] = scheduled_publish_time
 
@@ -272,7 +287,9 @@ class InstagramUploader:
         title: str,
         script: str,
         scheduled_publish_time: Optional[int] = None,
-        immediate: bool = False
+        immediate: bool = False,
+        thumbnail_path: Optional[str] = None,
+        thumbnail_url: Optional[str] = None
     ) -> Optional[str]:
         """Unified publisher: tries Direct Binary Resumable Upload first, then URL Graph API, then instagrapi."""
         if not self.enabled:
@@ -291,17 +308,27 @@ class InstagramUploader:
 
         # 1. Primary: Direct Binary Resumable Upload (Never depends on 3rd party storage)
         if os.path.exists(video_path):
-            url = self.post_reel_via_resumable_upload(video_path, caption, scheduled_publish_time=scheduled_publish_time)
+            url = self.post_reel_via_resumable_upload(
+                video_path,
+                caption,
+                scheduled_publish_time=scheduled_publish_time,
+                thumbnail_url=thumbnail_url,
+            )
             if url:
                 return url
 
         # 2. Secondary: Graph API via Public URL (if available)
         if public_video_url and public_video_url.startswith("http"):
-            url = self.post_reel_via_graph_api(public_video_url, caption, scheduled_publish_time=scheduled_publish_time)
+            url = self.post_reel_via_graph_api(
+                public_video_url,
+                caption,
+                scheduled_publish_time=scheduled_publish_time,
+                thumbnail_url=thumbnail_url,
+            )
             if url:
                 return url
 
         # 3. Tertiary: instagrapi fallback
-        return self.post_reel_via_instagrapi(video_path, caption)
+        return self.post_reel_via_instagrapi(video_path, caption, thumbnail_path=thumbnail_path)
 
 instagram_uploader = InstagramUploader()

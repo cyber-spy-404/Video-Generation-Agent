@@ -57,6 +57,16 @@ AI_FEEDS = [
     }
 ]
 
+# Curated YouTube Podcast RSS Feeds (verified HTTP 200 feeds for 2x/day Podcast Shorts Autopilot)
+PODCAST_RSS_FEEDS = [
+    {"name": "Lex Fridman Podcast", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCJIfeSCssxSC_Dhc5s7woww", "category": "Frontier AI"},
+    {"name": "Dwarkesh Patel", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCZa18YV7qayTh-MRIrBhDpA", "category": "Frontier AI"},
+    {"name": "Y Combinator", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCxIJaCMEptJjxmmQgGFsnCg", "category": "Frontier AI"},
+    {"name": "All-In Podcast", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCESLZhusAkFfsNsApnjF_Cg", "category": "Frontier AI"},
+    {"name": "Raj Shamani", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCshPyRiu9XTQb2gEagNt-3A", "category": "Frontier AI"},
+    {"name": "No Priors", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCSI7h9hydQ40K5MJHnCrQvw", "category": "Frontier AI"},
+]
+
 # Curated Offensive Cybersecurity & Exploit Feeds
 CYBER_FEEDS = [
     {
@@ -279,5 +289,76 @@ class ContentResearcher:
         cyber_count = sum(1 for a in newly_saved if a["category"] == "Offensive Cybersecurity")
         db.log("INFO", "Researcher", f"Discovered {len(all_candidates)} candidates. Saved {len(newly_saved)} fresh stories (Frontier AI: {ai_count}, Offensive Cyber: {cyber_count}).")
         return newly_saved
+
+    def get_podcast_feeds(self) -> List[Dict[str, str]]:
+        """Builds active podcast RSS feed list from verified defaults plus optional PODCAST_CHANNELS overrides."""
+        try:
+            from config import PODCAST_CHANNELS
+        except Exception:
+            PODCAST_CHANNELS = ""
+
+        feeds: List[Dict[str, str]] = list(PODCAST_RSS_FEEDS)
+        if PODCAST_CHANNELS and PODCAST_CHANNELS.strip():
+            custom_entries = []
+            for raw in PODCAST_CHANNELS.split(","):
+                item = raw.strip()
+                if not item:
+                    continue
+                if item.startswith("http://") or item.startswith("https://"):
+                    url = item
+                elif item.startswith("UC"):
+                    url = f"https://www.youtube.com/feeds/videos.xml?channel_id={item}"
+                else:
+                    continue
+                custom_entries.append({"name": f"Custom Podcast ({item[:14]})", "url": url, "category": "Frontier AI"})
+            if custom_entries:
+                feeds = custom_entries + feeds
+        return feeds
+
+    def fetch_podcast_candidates(self, limit: int = 15) -> List[Dict[str, Any]]:
+        """Fetches recent full-length podcast episodes from YouTube channel RSS feeds (skipping #Shorts)."""
+        candidates: List[Dict[str, Any]] = []
+        seen_ids = set()
+
+        for feed_info in self.get_podcast_feeds():
+            try:
+                resp = self.session.get(feed_info["url"], timeout=12)
+                if resp.status_code != 200:
+                    continue
+                parsed = feedparser.parse(resp.content)
+                for entry in parsed.entries[:8]:
+                    link = (entry.get("link") or "").strip()
+                    title = clean_html(entry.get("title", "")).strip()
+                    if not link or not title:
+                        continue
+                    # Skip existing YouTube Shorts so we extract clips from full podcast episodes
+                    if "/shorts/" in link.lower() or "#shorts" in title.lower():
+                        continue
+
+                    vid = entry.get("yt_videoid") or ""
+                    if not vid:
+                        m = re.search(r"[?&]v=([A-Za-z0-9_-]{11})", link)
+                        vid = m.group(1) if m else ""
+                    if not vid or vid in seen_ids:
+                        continue
+                    seen_ids.add(vid)
+
+                    summary = clean_html(entry.get("summary", entry.get("description", "")))
+                    pub = entry.get("published", "")
+                    score = score_article(title, summary, feed_info.get("category", "Frontier AI"), base_score=35)
+                    candidates.append({
+                        "video_id": vid,
+                        "url": f"https://www.youtube.com/watch?v={vid}",
+                        "title": title,
+                        "channel": feed_info["name"],
+                        "summary": summary[:400],
+                        "published_at": pub,
+                        "score": score,
+                    })
+            except Exception as e:
+                db.log("WARNING", "Researcher", f"Podcast RSS failed for {feed_info['name']}: {e}")
+
+        candidates.sort(key=lambda x: x.get("score", 0), reverse=True)
+        return candidates[:limit]
 
 researcher = ContentResearcher()

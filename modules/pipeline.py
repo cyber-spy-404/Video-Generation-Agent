@@ -1,6 +1,6 @@
 import os
 import concurrent.futures
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 import config
 from config import VOICE_NAME, MAX_VIDEOS_PER_DAY
 from modules.database import db
@@ -21,11 +21,45 @@ from modules.discord_notifier import discord_notifier
 from modules.timing_manager import timing_manager
 from modules.podcast_extractor import podcast_extractor
 from modules.orion_styles import is_orion_style, orion_renderer
+from modules.thumbnail_generator import thumbnail_generator
 
 class PipelineOrchestrator:
     def __init__(self, max_concurrent: int = 2):
         self.max_concurrent = max_concurrent
         self.executor = concurrent.futures.ThreadPoolExecutor(max_workers=max_concurrent)
+
+    def _create_and_store_thumbnail(
+        self,
+        job_id: int,
+        video_path: Optional[str],
+        title: str,
+        category: str = "Tech",
+        hook: str = "",
+        style_id: str = "vox_collage",
+        source_type: str = "article",
+        persons_label: str = "",
+        upload_cloud: bool = True,
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """Generates a 9:16 JPEG thumbnail for any video type, uploads to Telegram/cloud if enabled, and saves to DB."""
+        thumb_path: Optional[str] = None
+        thumb_url: Optional[str] = None
+        try:
+            thumb_path = thumbnail_generator.generate_thumbnail(
+                job_id=job_id,
+                video_path=video_path,
+                title=title,
+                category=category,
+                hook=hook,
+                style_id=style_id,
+                source_type=source_type,
+                persons_label=persons_label,
+            )
+            if thumb_path and upload_cloud:
+                thumb_url = storage_uploader.upload_image(thumb_path, caption=f"🖼️ Cover Thumbnail: {title}")
+            db.update_video(job_id, thumbnail_path=thumb_path, thumbnail_url=thumb_url)
+        except Exception as t_err:
+            db.log("WARNING", "Pipeline", f"Thumbnail step skipped for Job #{job_id}: {t_err}")
+        return thumb_path, thumb_url
 
     def process_article(
         self,
@@ -211,10 +245,32 @@ class PipelineOrchestrator:
                     ig_video_path = video_path
 
             if not publish:
+                self._create_and_store_thumbnail(
+                    job_id=job_id,
+                    video_path=video_path,
+                    title=video_title,
+                    category=category,
+                    hook=hook,
+                    style_id=visual_style,
+                    source_type="article",
+                    upload_cloud=False,
+                )
                 db.update_video(job_id, ig_video_path=ig_video_path, status="rendered")
                 db.update_article_status(article_url, "rendered")
                 db.log("INFO", "Pipeline", f"Local preview render complete for Job #{job_id} (publish=False; no social upload performed).")
                 return db.get_video(job_id)
+
+            # Generate & backup 9:16 cover thumbnail for all platforms
+            thumb_path, thumb_url = self._create_and_store_thumbnail(
+                job_id=job_id,
+                video_path=video_path,
+                title=video_title,
+                category=category,
+                hook=hook,
+                style_id=visual_style,
+                source_type="article",
+                upload_cloud=True,
+            )
 
             # 5. Free Unlimited Cloud Storage (Telegram Bot / Cloud)
             db.update_video(job_id, status="uploading_storage")
@@ -250,13 +306,21 @@ class PipelineOrchestrator:
                 ig_url = "Held (Paused by User via Telegram)"
             else:
                 def task_youtube():
-                    return youtube_uploader.upload_short(video_path, video_title, description, tags)
+                    return youtube_uploader.upload_short(
+                        video_path, video_title, description, tags, thumbnail_path=thumb_path
+                    )
 
                 def task_instagram():
-                    return instagram_uploader.post_reel(ig_video_path, ig_storage_url, video_title, hindi_caption)
+                    return instagram_uploader.post_reel(
+                        ig_video_path, ig_storage_url, video_title, hindi_caption,
+                        thumbnail_path=thumb_path, thumbnail_url=thumb_url
+                    )
 
                 def task_facebook():
-                    return facebook_uploader.post_video_reel(ig_video_path, ig_storage_url, video_title, hindi_caption)
+                    return facebook_uploader.post_video_reel(
+                        ig_video_path, ig_storage_url, video_title, hindi_caption,
+                        thumbnail_path=thumb_path
+                    )
 
                 with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pub_executor:
                     future_yt = pub_executor.submit(task_youtube)
@@ -446,6 +510,73 @@ class PipelineOrchestrator:
 
         db.log("INFO", "Pipeline", f"Cycle completed. Successfully finished {completed}/{len(pending)} videos (Daily total: {completed_today + completed}/{config.MAX_VIDEOS_PER_DAY}).")
         return completed
+
+    def run_podcast_cycle(self, limit: int = 1) -> int:
+        """
+        Runs the dedicated 2x/day Podcast Shorts cycle (separate from AI/Cyber daily video cap).
+        Prioritizes links explicitly queued in Web UI (`podcast_queue`), then top fresh podcast RSS episodes.
+        """
+        completed_today = db.get_completed_podcast_shorts_count_today()
+        max_pod = getattr(config, "MAX_PODCAST_SHORTS_PER_DAY", 2)
+        if completed_today >= max_pod:
+            db.log("INFO", "Pipeline", f"Daily podcast quota reached ({completed_today}/{max_pod}). Skipping podcast trigger.")
+            return 0
+
+        remaining = max(1, min(limit, max_pod - completed_today))
+        produced = 0
+
+        for _ in range(remaining):
+            queued = db.get_next_queued_podcast()
+            if queued:
+                item_id = queued["id"]
+                db.update_podcast_queue_item(item_id, status="processing")
+                try:
+                    start_t = podcast_extractor.format_timestamp(queued["start_sec"]) if queued.get("start_sec") is not None else ""
+                    end_t = podcast_extractor.format_timestamp(queued["end_sec"]) if queued.get("end_sec") is not None else ""
+                    res_list = self.create_shorts_from_podcast(
+                        youtube_url=queued["youtube_url"],
+                        clip_count=1,
+                        language_mode=queued.get("language") or getattr(config, "PODCAST_AUTO_LANGUAGE", "dual"),
+                        visual_style=queued.get("style") or getattr(config, "PODCAST_AUTO_STYLE", "orion_billboard"),
+                        audio_mode=queued.get("audio_mode") or getattr(config, "PODCAST_AUTO_AUDIO_MODE", "original_podcast_audio"),
+                        start_time=start_t,
+                        end_time=end_t,
+                        auto_publish=True,
+                    )
+                    if res_list:
+                        db.update_podcast_queue_item(item_id, status="completed")
+                        produced += len(res_list)
+                        continue
+                    db.update_podcast_queue_item(item_id, status="failed", error_message="No clip produced")
+                except Exception as q_err:
+                    db.update_podcast_queue_item(item_id, status="failed", error_message=str(q_err)[:240])
+                    db.log("ERROR", "Pipeline", f"Queued podcast #{item_id} failed: {q_err}")
+                continue
+
+            # Auto-discover from verified podcast RSS feeds
+            candidates = researcher.fetch_podcast_candidates(limit=15)
+            chosen = next((c for c in candidates if not db.has_processed_podcast_video(c.get("video_id", ""))), None)
+            if not chosen:
+                db.log("INFO", "Pipeline", "No new unprocessed podcast RSS episodes available for autopilot drop.")
+                break
+
+            try:
+                db.log("INFO", "Pipeline", f"Autopilot picked podcast episode: '{chosen['title'][:55]}' ({chosen['channel']})")
+                res_list = self.create_shorts_from_podcast(
+                    youtube_url=chosen["url"],
+                    clip_count=1,
+                    language_mode=getattr(config, "PODCAST_AUTO_LANGUAGE", "dual"),
+                    visual_style=getattr(config, "PODCAST_AUTO_STYLE", "orion_billboard"),
+                    audio_mode=getattr(config, "PODCAST_AUTO_AUDIO_MODE", "original_podcast_audio"),
+                    auto_publish=True,
+                )
+                if res_list:
+                    produced += len(res_list)
+            except Exception as pod_err:
+                db.log("ERROR", "Pipeline", f"Autopilot podcast run error: {pod_err}")
+
+        db.log("INFO", "Pipeline", f"Podcast cycle finished: produced {produced} Short(s) (Daily podcast total: {completed_today + produced}/{max_pod}).")
+        return produced
 
     def analyze_youtube_podcast(
         self,
@@ -820,6 +951,19 @@ class PipelineOrchestrator:
                     except Exception:
                         pass
 
+            # Generate & store 9:16 cover thumbnail for Podcast Short
+            thumb_path, thumb_url = self._create_and_store_thumbnail(
+                job_id=job_id,
+                video_path=video_path,
+                title=video_title,
+                category=category,
+                hook=hook,
+                style_id=style_norm,
+                source_type="podcast",
+                persons_label=persons_label,
+                upload_cloud=auto_publish,
+            )
+
             # Cloud Storage backup (optional if Telegram configured)
             storage_url = None
             ig_storage_url = None
@@ -844,7 +988,9 @@ class PipelineOrchestrator:
 
             if auto_publish and not telegram_agent.auto_post_paused:
                 try:
-                    yt_res = youtube_uploader.upload_short(video_path, video_title, description, tags)
+                    yt_res = youtube_uploader.upload_short(
+                        video_path, video_title, description, tags, thumbnail_path=thumb_path
+                    )
                     if yt_res:
                         yt_id = yt_res.get("id")
                         yt_url = yt_res.get("url")
@@ -852,12 +998,18 @@ class PipelineOrchestrator:
                     db.log("ERROR", "Pipeline", f"Podcast YouTube upload failed: {e}")
 
                 try:
-                    ig_url = instagram_uploader.post_reel(ig_video_path, ig_storage_url, video_title, hindi_caption)
+                    ig_url = instagram_uploader.post_reel(
+                        ig_video_path, ig_storage_url, video_title, hindi_caption,
+                        thumbnail_path=thumb_path, thumbnail_url=thumb_url
+                    )
                 except Exception as e:
                     db.log("ERROR", "Pipeline", f"Podcast Instagram upload failed: {e}")
 
                 try:
-                    fb_url = facebook_uploader.post_video_reel(ig_video_path, ig_storage_url, video_title, hindi_caption)
+                    fb_url = facebook_uploader.post_video_reel(
+                        ig_video_path, ig_storage_url, video_title, hindi_caption,
+                        thumbnail_path=thumb_path
+                    )
                 except Exception as e:
                     db.log("ERROR", "Pipeline", f"Podcast Facebook upload failed: {e}")
             elif auto_publish and telegram_agent.auto_post_paused:
@@ -1109,13 +1261,34 @@ class PipelineOrchestrator:
             if uploaded_ig:
                 ig_storage_url = uploaded_ig
 
+        thumb_path = video.get("thumbnail_path")
+        thumb_url = video.get("thumbnail_url")
+        if not thumb_path or not os.path.exists(thumb_path):
+            src_type = video.get("source_type") or "article"
+            thumb_path, thumb_url = self._create_and_store_thumbnail(
+                job_id=job_id,
+                video_path=video_path,
+                title=video_title,
+                category="Podcast" if src_type == "podcast" else "Tech",
+                hook=video.get("hook") or "",
+                style_id=style_rotator.get_video_style() if src_type != "podcast" else "orion_billboard",
+                source_type=src_type,
+                upload_cloud=True,
+            )
+        elif not thumb_url or not str(thumb_url).startswith("http"):
+            thumb_url = storage_uploader.upload_image(thumb_path, caption=f"🖼️ Cover Thumbnail: {video_title}")
+            if thumb_url:
+                db.update_video(job_id, thumbnail_url=thumb_url)
+
         results = {}
         target = platform.lower().strip()
 
         # 1. YouTube
         if target in ("youtube", "all", "both"):
             db.log("INFO", "Pipeline", f"Manual immediate upload: Job #{job_id} -> YouTube Shorts...")
-            yt_res = youtube_uploader.upload_short(video_path, video_title, description, tags, immediate=immediate)
+            yt_res = youtube_uploader.upload_short(
+                video_path, video_title, description, tags, immediate=immediate, thumbnail_path=thumb_path
+            )
             if yt_res and yt_res.get("url"):
                 yt_url = yt_res["url"]
                 db.update_video(job_id, youtube_id=yt_res.get("id"), youtube_url=yt_url)
@@ -1126,7 +1299,10 @@ class PipelineOrchestrator:
         # 2. Instagram
         if target in ("instagram", "all", "both"):
             db.log("INFO", "Pipeline", f"Manual immediate upload: Job #{job_id} -> Instagram Reels...")
-            ig_res = instagram_uploader.post_reel(ig_video_path, ig_storage_url, video_title, hindi_caption, immediate=immediate)
+            ig_res = instagram_uploader.post_reel(
+                ig_video_path, ig_storage_url, video_title, hindi_caption,
+                immediate=immediate, thumbnail_path=thumb_path, thumbnail_url=thumb_url
+            )
             if ig_res:
                 db.update_video(job_id, instagram_url=ig_res)
                 results["instagram"] = ig_res
@@ -1136,7 +1312,10 @@ class PipelineOrchestrator:
         # 3. Facebook
         if target in ("facebook", "all", "both"):
             db.log("INFO", "Pipeline", f"Manual immediate upload: Job #{job_id} -> Facebook Page Reels...")
-            fb_res = facebook_uploader.post_video_reel(ig_video_path, ig_storage_url, video_title, hindi_caption, immediate=immediate)
+            fb_res = facebook_uploader.post_video_reel(
+                ig_video_path, ig_storage_url, video_title, hindi_caption,
+                immediate=immediate, thumbnail_path=thumb_path
+            )
             if fb_res:
                 db.update_video(job_id, facebook_url=fb_res)
                 results["facebook"] = fb_res

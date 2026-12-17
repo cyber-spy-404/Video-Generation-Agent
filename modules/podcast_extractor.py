@@ -27,6 +27,17 @@ class PodcastExtractor:
         self.cache_dir = CACHE_DIR
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
+    @staticmethod
+    def _ydl_cookie_opts() -> Dict[str, Any]:
+        """Returns optional yt-dlp cookiefile configuration when YOUTUBE_COOKIES_FILE exists on disk."""
+        try:
+            cookie_path = getattr(config, "YOUTUBE_COOKIES_FILE", None)
+            if cookie_path and os.path.exists(str(cookie_path)):
+                return {"cookiefile": str(cookie_path)}
+        except Exception:
+            pass
+        return {}
+
     @classmethod
     def extract_video_id(cls, url: str) -> Optional[str]:
         """Extracts an 11-character YouTube video ID from standard, short, live, or embed URLs."""
@@ -319,6 +330,9 @@ class PodcastExtractor:
                 "writesubtitles": True,
                 "writeautomaticsub": True,
             }
+            cookie_opts = self._ydl_cookie_opts()
+            if cookie_opts:
+                ydl_opts.update(cookie_opts)
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(canonical_url, download=False) or {}
         except Exception as e:
@@ -889,6 +903,9 @@ Output valid JSON array only. Ensure start_sec and end_sec are distinct non-over
                 "no_warnings": True,
                 "overwrites": True,
             }
+            cookie_opts = self._ydl_cookie_opts()
+            if cookie_opts:
+                ydl_opts.update(cookie_opts)
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 ydl.download([canonical_url])
 

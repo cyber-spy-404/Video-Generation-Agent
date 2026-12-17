@@ -90,15 +90,15 @@ class StorageUploader:
 
         return None
 
-    def upload_to_tmpfiles_fallback(self, file_path: str) -> Optional[str]:
+    def upload_to_tmpfiles_fallback(self, file_path: str, mime_type: str = "video/mp4") -> Optional[str]:
         """
         Fast zero-login instant public cloud storage fallback (Tmpfiles.org).
-        Provides direct public MP4 URLs.
+        Provides direct public MP4/JPEG URLs.
         """
         db.log("INFO", "Storage", f"Uploading {os.path.basename(file_path)} to Tmpfiles cloud...")
         try:
             with open(file_path, "rb") as f:
-                files = {"file": (os.path.basename(file_path), f, "video/mp4")}
+                files = {"file": (os.path.basename(file_path), f, mime_type)}
                 resp = requests.post("https://tmpfiles.org/api/v1/upload", files=files, timeout=(20, 180))
                 if resp.status_code == 200:
                     data = resp.json()
@@ -157,6 +157,40 @@ class StorageUploader:
         local_ref = f"file:///{os.path.abspath(file_path)}"
         db.log("INFO", "Storage", f"Stored locally: {local_ref}")
         return local_ref
+
+    def upload_image(self, file_path: str, caption: str = "") -> Optional[str]:
+        """Uploads a cover thumbnail JPEG to Telegram (sendPhoto) or Tmpfiles/Catbox and returns a public HTTP URL when possible."""
+        if not file_path or not os.path.exists(file_path):
+            return None
+
+        if self.bot_token and self.chat_id:
+            try:
+                url = f"https://api.telegram.org/bot{self.bot_token}/sendPhoto"
+                with open(file_path, "rb") as img_f:
+                    files = {"photo": (os.path.basename(file_path), img_f, "image/jpeg")}
+                    payload = {"chat_id": self.chat_id, "caption": (caption or "Cover Thumbnail")[:1024]}
+                    resp = requests.post(url, data=payload, files=files, timeout=(20, 60))
+                if resp.status_code == 200 and resp.json().get("ok"):
+                    photos = resp.json().get("result", {}).get("photo", [])
+                    if photos:
+                        file_id = photos[-1].get("file_id")
+                        f_resp = requests.get(
+                            f"https://api.telegram.org/bot{self.bot_token}/getFile",
+                            params={"file_id": file_id},
+                            timeout=15,
+                        )
+                        if f_resp.status_code == 200 and f_resp.json().get("ok"):
+                            f_path = f_resp.json()["result"]["file_path"]
+                            direct_url = f"https://api.telegram.org/file/bot{self.bot_token}/{f_path}"
+                            db.log("INFO", "Storage", f"Cover thumbnail uploaded to Telegram: {os.path.basename(file_path)}")
+                            return direct_url
+            except Exception as e:
+                db.log("WARNING", "Storage", f"Telegram thumbnail sendPhoto warning: {e}")
+
+        tmp_link = self.upload_to_tmpfiles_fallback(file_path, mime_type="image/jpeg")
+        if tmp_link:
+            return tmp_link
+        return self.upload_to_catbox_fallback(file_path)
 
 storage_uploader = StorageUploader()
 

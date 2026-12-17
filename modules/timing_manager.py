@@ -13,9 +13,15 @@ class TimingManager:
     - Instagram Reels & Facebook: IST Peak Timings (Indian & South Asian Audience: Hindi/Hinglish)
     """
 
-    def __init__(self, youtube_slots_utc: Optional[List[str]] = None, ist_slots: Optional[List[str]] = None):
+    def __init__(
+        self,
+        youtube_slots_utc: Optional[List[str]] = None,
+        ist_slots: Optional[List[str]] = None,
+        podcast_ist_slots: Optional[List[str]] = None,
+    ):
         self.youtube_slots_utc = youtube_slots_utc or ["15:00", "20:00"]
         self.ist_slots = ist_slots or ["13:00", "20:00"]
+        self.podcast_ist_slots = podcast_ist_slots or ["10:30", "17:30"]
 
     @staticmethod
     def now_utc() -> datetime:
@@ -99,6 +105,17 @@ class TimingManager:
         summary = f"{target_ist.strftime('%H:%M')} IST ({target_utc.strftime('%H:%M')} UTC on {target_utc.strftime('%b %d')})"
         return target_ist, unix_ts, summary
 
+    def get_next_podcast_ist_slot(self, slots: Optional[List[str]] = None, min_lead_minutes: int = 10) -> Tuple[datetime, int, str]:
+        """Calculates the next optimal IST slot for the 2x/day Podcast Shorts autopilot."""
+        active_slots = slots or self.podcast_ist_slots
+        now_i = self.now_ist()
+        target_ist = self.get_next_slot(now_i, active_slots, min_lead_minutes=min_lead_minutes)
+        target_utc = self.ist_to_utc(target_ist)
+
+        unix_ts = int(target_ist.timestamp())
+        summary = f"{target_ist.strftime('%H:%M')} IST ({target_utc.strftime('%H:%M')} UTC on {target_utc.strftime('%b %d')})"
+        return target_ist, unix_ts, summary
+
     def is_within_peak_window(self, timezone_type: str = "UTC", slots: Optional[List[str]] = None, tolerance_minutes: int = 30) -> bool:
         """
         Checks if the current wall-clock time is within +/- `tolerance_minutes` of any scheduled peak window.
@@ -128,9 +145,11 @@ class TimingManager:
         now_i = self.now_ist()
         next_yt_dt, next_yt_iso, next_yt_summary = self.get_next_youtube_utc_slot()
         next_ig_dt, next_ig_ts, next_ig_summary = self.get_next_instagram_ist_slot()
+        next_pod_dt, _, next_pod_summary = self.get_next_podcast_ist_slot()
 
         yt_countdown_mins = max(0, int((next_yt_dt - now_u).total_seconds() / 60))
         ig_countdown_mins = max(0, int((next_ig_dt - now_i).total_seconds() / 60))
+        pod_countdown_mins = max(0, int((next_pod_dt - now_i).total_seconds() / 60))
 
         return {
             "current_utc": now_u.strftime("%Y-%m-%d %H:%M:%S UTC"),
@@ -144,6 +163,10 @@ class TimingManager:
             "instagram_fb_best_times_ist": self.ist_slots,
             "next_instagram_slot_ist": next_ig_summary,
             "instagram_countdown": f"{ig_countdown_mins // 60}h {ig_countdown_mins % 60}m",
+            "podcast_schedule_tz": "IST (Asia/Kolkata)",
+            "podcast_best_times_ist": self.podcast_ist_slots,
+            "next_podcast_slot_ist": next_pod_summary,
+            "podcast_countdown": f"{pod_countdown_mins // 60}h {pod_countdown_mins % 60}m",
         }
 
 timing_manager = TimingManager()

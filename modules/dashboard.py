@@ -19,7 +19,11 @@ from config import (
     TARGET_TOPICS,
     FREELLMAPI_ENABLED,
     YOUTUBE_SCHEDULE_MODE,
-    INSTAGRAM_FB_SCHEDULE_MODE
+    INSTAGRAM_FB_SCHEDULE_MODE,
+    PODCAST_AUTO_POST,
+    MAX_PODCAST_SHORTS_PER_DAY,
+    PODCAST_POST_TIMES_IST,
+    THUMBNAILS_DIR,
 )
 from modules.database import db
 from modules.pipeline import pipeline
@@ -55,6 +59,9 @@ async def dashboard_home(request: Request):
         "paused": telegram_agent.auto_post_paused,
         "completed_today": completed_today,
         "max_videos_per_day": MAX_VIDEOS_PER_DAY,
+        "podcast_today": db.get_completed_podcast_shorts_count_today(),
+        "max_podcast_shorts_per_day": MAX_PODCAST_SHORTS_PER_DAY,
+        "podcast_queue": db.get_podcast_queue(limit=25),
         "completed_categories": completed_categories,
         "has_ai": any("ai" in c.lower() or "frontier" in c.lower() for c in completed_categories),
         "has_cyber": any("cyber" in c.lower() or "offensive" in c.lower() or "pentest" in c.lower() for c in completed_categories),
@@ -66,6 +73,9 @@ async def dashboard_home(request: Request):
             "youtube_mode": YOUTUBE_SCHEDULE_MODE,
             "instagram_slots_ist": INSTAGRAM_FB_POST_TIMES_IST,
             "instagram_mode": INSTAGRAM_FB_SCHEDULE_MODE,
+            "podcast_auto_post": PODCAST_AUTO_POST,
+            "podcast_slots_ist": PODCAST_POST_TIMES_IST,
+            "max_podcast_shorts_per_day": MAX_PODCAST_SHORTS_PER_DAY,
             "rotate_styles": ROTATE_STYLES,
             "video_style": style_rotator.get_video_style(),
             "learned_styles": style_analyzer.load_learned_styles(),
@@ -246,6 +256,87 @@ async def generate_podcast_shorts_api(request: Request, background_tasks: Backgr
         "message": f"Podcast-to-Shorts started ({clip_count} Short(s), {visual_style}, {audio_mode})! Watch Live Telemetry & Queue below."
     })
 
+@app.get("/api/podcast/queue")
+async def get_podcast_queue_api():
+    """Returns queued YouTube podcast URLs and daily 2x/day podcast quota state."""
+    return JSONResponse({
+        "status": "success",
+        "items": db.get_podcast_queue(limit=50),
+        "podcast_today": db.get_completed_podcast_shorts_count_today(),
+        "max_podcast_shorts_per_day": MAX_PODCAST_SHORTS_PER_DAY,
+        "podcast_slots_ist": PODCAST_POST_TIMES_IST,
+    })
+
+@app.post("/api/podcast/queue")
+async def add_podcast_queue_api(request: Request):
+    """Queues a YouTube podcast link for the 2x/day scheduled IST autopilot drops."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    youtube_url = (body.get("url") or body.get("youtube_url") or "").strip()
+    if not youtube_url:
+        return JSONResponse({"status": "error", "message": "Please paste a valid YouTube podcast URL."}, status_code=400)
+
+    from modules.podcast_extractor import podcast_extractor
+    if not podcast_extractor.is_youtube_url(youtube_url):
+        return JSONResponse({"status": "error", "message": "Invalid YouTube URL format."}, status_code=400)
+
+    vid = podcast_extractor.extract_video_id(youtube_url) or ""
+    style = (body.get("visual_style") or config.PODCAST_AUTO_STYLE or "orion_billboard").strip()
+    audio_mode = (body.get("audio_mode") or config.PODCAST_AUTO_AUDIO_MODE or "original_podcast_audio").strip()
+    language = (body.get("language_mode") or config.PODCAST_AUTO_LANGUAGE or "dual").strip()
+    title = (body.get("title") or "").strip()
+    start_sec = body.get("start_sec")
+    end_sec = body.get("end_sec")
+    if start_sec is None:
+        t_off = podcast_extractor.extract_start_seconds(youtube_url)
+        if t_off is not None and t_off > 0:
+            start_sec = int(t_off)
+            if end_sec is None:
+                end_sec = start_sec + 50
+
+    item_id = db.add_podcast_to_queue(
+        youtube_url=youtube_url,
+        video_id=vid,
+        title=title or f"YouTube Podcast ({vid})",
+        style=style,
+        audio_mode=audio_mode,
+        language=language,
+        start_sec=start_sec,
+        end_sec=end_sec,
+    )
+    db.log("INFO", "WebDashboard", f"Queued podcast link #{item_id} ({vid}) for 2x/day IST schedule ({PODCAST_POST_TIMES_IST}).")
+    return JSONResponse({
+        "status": "success",
+        "item_id": item_id,
+        "items": db.get_podcast_queue(limit=50),
+        "message": f"Queued for 2x/day Podcast Shorts schedule ({', '.join(PODCAST_POST_TIMES_IST)} IST)!",
+    })
+
+@app.delete("/api/podcast/queue/{item_id}")
+async def delete_podcast_queue_api(item_id: int):
+    """Deletes an item from the scheduled podcast queue."""
+    removed = db.delete_podcast_queue_item(item_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Queued podcast item not found.")
+    return JSONResponse({
+        "status": "success",
+        "items": db.get_podcast_queue(limit=50),
+        "message": f"Removed podcast queue item #{item_id}.",
+    })
+
+@app.post("/api/podcast/run-now")
+async def run_podcast_autopilot_now_api(background_tasks: BackgroundTasks):
+    """Triggers the 2x/day Podcast Shorts cycle right now (queued links first, otherwise RSS discovery)."""
+    background_tasks.add_task(pipeline.run_podcast_cycle, limit=1)
+    db.log("INFO", "WebDashboard", "Manual Podcast Shorts Autopilot cycle requested from Web UI.")
+    return JSONResponse({
+        "status": "success",
+        "message": "Podcast Shorts Autopilot started in background! Watch Live Telemetry & Queue below.",
+    })
+
 @app.get("/api/styles")
 async def list_styles_api():
     """Returns all available visual layouts, OrionEdits styles, audio modes, and theme presets."""
@@ -351,6 +442,10 @@ async def get_system_state_api():
         "paused": telegram_agent.auto_post_paused,
         "completed_today": completed_today,
         "max_videos_per_day": MAX_VIDEOS_PER_DAY,
+        "podcast_today": db.get_completed_podcast_shorts_count_today(),
+        "max_podcast_shorts_per_day": MAX_PODCAST_SHORTS_PER_DAY,
+        "podcast_auto_post": PODCAST_AUTO_POST,
+        "podcast_slots_ist": PODCAST_POST_TIMES_IST,
         "completed_categories": completed_categories,
         "has_ai": any("ai" in c.lower() or "frontier" in c.lower() for c in completed_categories),
         "has_cyber": any("cyber" in c.lower() or "offensive" in c.lower() or "pentest" in c.lower() for c in completed_categories),
@@ -551,6 +646,17 @@ async def download_video_api(job_id: int, edition: str = "global"):
         headers={"Content-Disposition": f'attachment; filename="{filename}"'}
     )
 
+@app.get("/api/video/{job_id}/thumbnail")
+async def video_thumbnail_api(job_id: int):
+    """Serves the generated 9:16 JPEG cover thumbnail for a job."""
+    video = db.get_video(job_id) or {}
+    cand = Path(video["thumbnail_path"]) if video.get("thumbnail_path") else (THUMBNAILS_DIR / f"thumb_{job_id}.jpg")
+    if not cand.exists():
+        cand = THUMBNAILS_DIR / f"thumb_{job_id}.jpg"
+    if not cand.exists():
+        raise HTTPException(status_code=404, detail="Thumbnail not generated yet.")
+    return FileResponse(str(cand), media_type="image/jpeg", filename=f"thumb_{job_id}.jpg")
+
 @app.get("/api/video/{job_id}/details")
 async def video_details_api(job_id: int):
     """Returns detailed metadata, script, and prompt info for a job."""
@@ -560,6 +666,9 @@ async def video_details_api(job_id: int):
     data = dict(video)
     data["has_global_video"] = (VIDEOS_DIR / f"short_{job_id}.mp4").exists()
     data["has_instagram_video"] = (VIDEOS_DIR / f"short_instagram_{job_id}.mp4").exists()
+    thumb_candidate = Path(video["thumbnail_path"]) if video.get("thumbnail_path") else (THUMBNAILS_DIR / f"thumb_{job_id}.jpg")
+    data["has_thumbnail"] = thumb_candidate.exists() or (THUMBNAILS_DIR / f"thumb_{job_id}.jpg").exists()
+    data["thumbnail_endpoint"] = f"/api/video/{job_id}/thumbnail"
     return JSONResponse(data)
 
 @app.delete("/api/video/{job_id}")
@@ -573,11 +682,14 @@ async def delete_video_api(job_id: int):
     files_to_remove = [
         VIDEOS_DIR / f"short_{job_id}.mp4",
         VIDEOS_DIR / f"short_instagram_{job_id}.mp4",
+        THUMBNAILS_DIR / f"thumb_{job_id}.jpg",
         BASE_DIR / "storage" / "audio" / f"speech_{job_id}.mp3",
         BASE_DIR / "storage" / "audio" / f"speech_88{job_id}.mp3",
         BASE_DIR / "storage" / "subtitles" / f"subs_{job_id}.ass",
         BASE_DIR / "storage" / "subtitles" / f"subs_88{job_id}.ass",
     ]
+    if video.get("thumbnail_path"):
+        files_to_remove.append(Path(video["thumbnail_path"]))
     for p in files_to_remove:
         try:
             if p.exists():

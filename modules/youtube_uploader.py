@@ -85,7 +85,8 @@ class YouTubeUploader:
         description: str,
         tags: list,
         publish_at: Optional[str] = None,
-        immediate: bool = False
+        immediate: bool = False,
+        thumbnail_path: Optional[str] = None
     ) -> Optional[Dict[str, Any]]:
         """
         Uploads vertical video directly to YouTube Studio as a YouTube Short.
@@ -167,7 +168,15 @@ class YouTubeUploader:
 
             video_id = response.get("id")
             short_url = f"https://youtube.com/shorts/{video_id}"
-            
+
+            if thumbnail_path and os.path.exists(thumbnail_path) and video_id:
+                try:
+                    thumb_media = MediaFileUpload(thumbnail_path, mimetype="image/jpeg")
+                    youtube.thumbnails().set(videoId=video_id, media_body=thumb_media).execute()
+                    db.log("INFO", "YouTube", f"Attached custom thumbnail to YouTube Short {video_id}.")
+                except Exception as thumb_err:
+                    db.log("WARNING", "YouTube", f"YouTube thumbnail attachment skipped (Shorts/channel limit): {thumb_err}")
+
             if is_scheduled:
                 db.log("INFO", "YouTube", f"Upload complete! Scheduled for release at {target_publish_at}: {short_url}")
             else:

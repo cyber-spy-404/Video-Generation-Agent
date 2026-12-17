@@ -18,7 +18,10 @@ from config import (
     YOUTUBE_POST_TIMES_UTC,
     YOUTUBE_SCHEDULE_MODE,
     INSTAGRAM_FB_POST_TIMES_IST,
-    INSTAGRAM_FB_SCHEDULE_MODE
+    INSTAGRAM_FB_SCHEDULE_MODE,
+    PODCAST_AUTO_POST,
+    MAX_PODCAST_SHORTS_PER_DAY,
+    PODCAST_POST_TIMES_IST,
 )
 from modules.database import db
 from modules.researcher import researcher
@@ -39,10 +42,25 @@ def run_scheduled_job():
     except Exception as e:
         db.log("ERROR", "Scheduler", f"Automated cycle encountered an exception: {e}")
 
+def run_scheduled_podcast_job():
+    """Periodic 2x/day Podcast Shorts worker triggered in dedicated IST windows."""
+    if not PODCAST_AUTO_POST:
+        return
+    pod_today = db.get_completed_podcast_shorts_count_today()
+    if pod_today >= MAX_PODCAST_SHORTS_PER_DAY:
+        db.log("INFO", "Scheduler", f"Daily podcast cap reached ({pod_today}/{MAX_PODCAST_SHORTS_PER_DAY} shorts). Standing by.")
+        return
+    db.log("INFO", "Scheduler", f"Podcast slot trigger: running podcast shorts cycle ({pod_today}/{MAX_PODCAST_SHORTS_PER_DAY} today).")
+    try:
+        pipeline.run_podcast_cycle(limit=1)
+    except Exception as e:
+        db.log("ERROR", "Scheduler", f"Scheduled podcast cycle encountered an exception: {e}")
+
 def scheduler_thread():
     """Background daemon loop that executes dual-timezone scheduled runs."""
     from datetime import datetime, timedelta
     triggered_slots_today = set()
+    triggered_podcast_slots_today = set()
     last_cleanup_day = None
 
     timing_summary = timing_manager.get_status_summary()
@@ -50,13 +68,14 @@ def scheduler_thread():
     print("[*] 🌐 DUAL-TIMEZONE AUTONOMOUS SCHEDULER ARMED")
     print(f"[*] • YouTube Shorts (UTC Peak Timings):       {YOUTUBE_POST_TIMES_UTC} -> Next: {timing_summary['next_youtube_slot_utc']}")
     print(f"[*] • Instagram & Facebook (IST Peak Timings): {INSTAGRAM_FB_POST_TIMES_IST} -> Next: {timing_summary['next_instagram_slot_ist']}")
+    print(f"[*] • Podcast Shorts Autopilot (IST 2x/Day):   {PODCAST_POST_TIMES_IST} -> Next: {timing_summary['next_podcast_slot_ist']} (Cap: {MAX_PODCAST_SHORTS_PER_DAY}/day)")
     print(f"[*] • Daily Balance: Exactly 1 Frontier AI + 1 Offensive Cyber (Max: {MAX_VIDEOS_PER_DAY}/day)")
     print("[*] ==================================================================")
 
     db.log(
         "INFO",
         "Scheduler",
-        f"Armed Dual-Timezone Scheduler: YouTube UTC {YOUTUBE_POST_TIMES_UTC} | Instagram/FB IST {INSTAGRAM_FB_POST_TIMES_IST} (Max {MAX_VIDEOS_PER_DAY}/day)"
+        f"Armed Scheduler: YT UTC {YOUTUBE_POST_TIMES_UTC} | IG/FB IST {INSTAGRAM_FB_POST_TIMES_IST} | Podcast IST {PODCAST_POST_TIMES_IST} ({MAX_PODCAST_SHORTS_PER_DAY}/day)"
     )
 
     # Initial research scan on boot
@@ -80,6 +99,7 @@ def scheduler_thread():
             # Daily cleanup of fired triggers at midnight
             if last_cleanup_day != today_str:
                 triggered_slots_today.clear()
+                triggered_podcast_slots_today.clear()
                 last_cleanup_day = today_str
 
             for slot_str in INSTAGRAM_FB_POST_TIMES_IST:
@@ -99,6 +119,23 @@ def scheduler_thread():
                             run_scheduled_job()
                 except Exception as slot_err:
                     db.log("WARNING", "Scheduler", f"Error evaluating slot {slot_str}: {slot_err}")
+
+            if PODCAST_AUTO_POST:
+                for p_slot in PODCAST_POST_TIMES_IST:
+                    try:
+                        parts = p_slot.strip().split(":")
+                        p_hr = int(parts[0])
+                        p_min = int(parts[1]) if len(parts) > 1 else 0
+                        p_dt = datetime(now_i.year, now_i.month, now_i.day, p_hr, p_min, 0, tzinfo=IST_TZ)
+                        if p_dt <= now_i < (p_dt + timedelta(minutes=15)):
+                            pkey = (today_str, p_slot)
+                            if pkey not in triggered_podcast_slots_today:
+                                triggered_podcast_slots_today.add(pkey)
+                                print(f"[+] 🎙️ Podcast IST Slot Triggered: {p_slot} IST! Launching Podcast Short autopilot...")
+                                db.log("INFO", "Scheduler", f"Podcast IST Posting Slot Triggered: {p_slot} IST.")
+                                run_scheduled_podcast_job()
+                    except Exception as p_err:
+                        db.log("WARNING", "Scheduler", f"Error evaluating podcast slot {p_slot}: {p_err}")
 
         except Exception as loop_err:
             db.log("ERROR", "Scheduler", f"Scheduler loop error: {loop_err}")

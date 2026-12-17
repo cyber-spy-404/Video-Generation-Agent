@@ -40,6 +40,7 @@ EXCLUDE_FILES = {
     "client_secrets.json",
     "token.json",
     "google_sheets_creds.json",
+    "youtube_cookies.txt",
 }
 
 EXCLUDE_STORAGE_SUBDIRS = {
@@ -47,6 +48,7 @@ EXCLUDE_STORAGE_SUBDIRS = {
     "audio",
     "subtitles",
     "cache",
+    "thumbnails",
 }
 
 
