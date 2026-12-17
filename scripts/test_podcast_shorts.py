@@ -471,6 +471,71 @@ def test_podcast_2x_schedule_and_queue_isolation():
     print("[+] 2x/day Podcast schedule, queue API & DB cap isolation passed!")
 
 
+def test_manual_podcast_publish_flow():
+    print("[7] Testing manual Podcast Short publish API (YouTube, Facebook, Instagram, status completion)...")
+    import tempfile
+    from fastapi.testclient import TestClient
+    from modules.database import db
+    from modules.dashboard import app
+    from modules.youtube_uploader import youtube_uploader
+    from modules.instagram_uploader import instagram_uploader
+    from modules.facebook_uploader import facebook_uploader
+    from modules.storage_uploader import storage_uploader
+    from modules.thumbnail_generator import thumbnail_generator
+
+    pod_job = db.create_video_job(title="Manual Share Podcast Short", article_url="podcast://manualTest/1/99998")
+    with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tf_vid, \
+         tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf_img:
+        tf_vid.write(b"fake_mp4_bytes")
+        tf_img.write(b"fake_jpg_bytes")
+        vid_path = tf_vid.name
+        img_path = tf_img.name
+
+    try:
+        db.update_video(pod_job, source_type="podcast", status="rendered", video_path=vid_path, ig_video_path=vid_path, thumbnail_path=img_path)
+        client = TestClient(app)
+
+        # Even if auto_post flags are False, immediate manual share must proceed
+        with patch.object(youtube_uploader, "enabled", False), \
+             patch.object(instagram_uploader, "enabled", False), \
+             patch.object(facebook_uploader, "enabled", False), \
+             patch.object(storage_uploader, "upload_video") as m_st_vid, \
+             patch.object(storage_uploader, "upload_image", return_value="https://example.com/t.jpg"), \
+             patch.object(youtube_uploader, "upload_short", return_value={"id": "ytMan1", "url": "https://youtube.com/shorts/ytMan1"}), \
+             patch.object(facebook_uploader, "post_video_reel", return_value="https://www.facebook.com/watch/?v=fbMan1"), \
+             patch.object(instagram_uploader, "post_reel", return_value="https://www.instagram.com/reel/igMan1/"), \
+             patch.object(thumbnail_generator, "generate_thumbnail", return_value=img_path):
+            # 1) YouTube-only manual publish must NOT wait on storage_uploader.upload_video
+            r_yt = client.post(f"/api/video/{pod_job}/publish/youtube")
+            assert r_yt.status_code == 200
+            assert r_yt.json()["results"]["youtube"] == "https://youtube.com/shorts/ytMan1"
+            assert m_st_vid.call_count == 0
+
+            # 2) Facebook manual publish
+            m_st_vid.return_value = "https://example.com/v.mp4"
+            r_fb = client.post(f"/api/video/{pod_job}/publish/facebook")
+            assert r_fb.status_code == 200
+            assert r_fb.json()["results"]["facebook"] == "https://www.facebook.com/watch/?v=fbMan1"
+
+            # 3) All remaining -> completes IG and marks DB status = completed
+            r_all = client.post(f"/api/video/{pod_job}/publish/all")
+            assert r_all.status_code == 200
+            body_all = r_all.json()
+            assert body_all["video"]["status"] == "completed"
+            assert body_all["results"]["instagram"] == "https://www.instagram.com/reel/igMan1/"
+
+        html = client.get("/").text
+        for dom_id in ("btn-manual-youtube", "btn-manual-instagram", "btn-manual-facebook", "btn-manual-all", "modal-publish-status"):
+            assert dom_id in html, f"Missing DOM ID #{dom_id}"
+    finally:
+        db.delete_video(pod_job)
+        for p in (vid_path, img_path):
+            if Path(p).exists():
+                Path(p).unlink()
+
+    print("[+] Manual Podcast Short publish API (YouTube, Facebook, Instagram) passed!")
+
+
 if __name__ == "__main__":
     print("======================================================================")
     print("🧪 TESTING YOUTUBE PODCAST-TO-SHORTS GENERATOR & UI")
@@ -481,6 +546,7 @@ if __name__ == "__main__":
     test_dashboard_podcast_endpoints()
     test_thumbnail_generation_and_platform_delivery()
     test_podcast_2x_schedule_and_queue_isolation()
+    test_manual_podcast_publish_flow()
     print("======================================================================")
     print("✅ ALL PODCAST-TO-SHORTS & THUMBNAIL TESTS PASSED!")
     print("======================================================================")

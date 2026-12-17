@@ -1240,111 +1240,144 @@ class PipelineOrchestrator:
                 "message": f"Rendered video short_{job_id}.mp4 not found on server or cloud storage. Click 'Re-initiate' to rebuild it."
             }
 
-        video_title = video.get("title", "The Spy Cyber Security Report")
-        script_text = video.get("script", "")
-        description = f"{script_text}\n\n#TheSpy #Shorts #CyberSecurity #Tech #AI #EthicalHacking"
-        tags = ["thespy", "cybersecurity", "shorts", "tech", "ai", "hacking"]
-        hindi_caption = f"🚨 {video_title}\n\n{script_text[:350]}...\n\n#TheSpy #CyberSecurity #Shorts #Tech #Reels"
+        video_title = video.get("title") or "The Spy Cyber Security Report"
+        script_text = video.get("script") or ""
+        src_type = video.get("source_type") or "article"
+        is_podcast = (src_type == "podcast")
+        default_tags = ["podcast", "shorts", "ai", "tech", "thespy"] if is_podcast else ["thespy", "cybersecurity", "shorts", "tech", "ai", "hacking"]
+        extra_hash = "#Podcast #Shorts #AI #Tech #Reels" if is_podcast else "#TheSpy #Shorts #CyberSecurity #Tech #AI #EthicalHacking"
+        description = f"{script_text}\n\n{extra_hash}"
+        tags = default_tags
+        hindi_caption = f"🚨 {video_title}\n\n{script_text[:350]}...\n\n{extra_hash}"
 
-        # Ensure cloud storage URL exists (required by Meta Graph API)
+        results: Dict[str, Any] = {}
+        target = platform.lower().strip()
+        need_meta = target in ("instagram", "facebook", "all", "both")
+
+        # Ensure cloud storage URL exists when Meta Graph API (IG/FB) is requested
         storage_url = video.get("storage_url")
-        if not storage_url or not storage_url.startswith("http"):
-            db.log("INFO", "Pipeline", f"Uploading short_{job_id}.mp4 to cloud storage for Meta Graph API...")
-            storage_url = storage_uploader.upload_video(video_path, video_title, "Cybersecurity")
-            if storage_url:
-                db.update_video(job_id, storage_url=storage_url)
+        ig_storage_url = video.get("ig_storage_url") or storage_url
+        if need_meta:
+            if not storage_url or not str(storage_url).startswith("http"):
+                db.log("INFO", "Pipeline", f"Uploading short_{job_id}.mp4 to cloud storage for Meta Graph API...")
+                storage_url = storage_uploader.upload_video(video_path, video_title, "Podcast" if is_podcast else "Cybersecurity")
+                if storage_url:
+                    db.update_video(job_id, storage_url=storage_url)
+                    if not ig_storage_url or not str(ig_storage_url).startswith("http"):
+                        ig_storage_url = storage_url
 
-        ig_storage_url = storage_url
-        if ig_video_path != video_path and os.path.exists(ig_video_path):
-            db.log("INFO", "Pipeline", f"Ensuring Instagram Hinglish video is uploaded to cloud storage...")
-            uploaded_ig = storage_uploader.upload_video(ig_video_path, f"{video_title} (Hinglish)", "Cybersecurity")
-            if uploaded_ig:
-                ig_storage_url = uploaded_ig
+            if ig_video_path != video_path and os.path.exists(ig_video_path) and (not ig_storage_url or ig_storage_url == storage_url):
+                db.log("INFO", "Pipeline", f"Uploading Hinglish/IG edition for Job #{job_id} to cloud storage...")
+                uploaded_ig = storage_uploader.upload_video(ig_video_path, f"{video_title} (Hinglish)", "Podcast" if is_podcast else "Cybersecurity")
+                if uploaded_ig:
+                    ig_storage_url = uploaded_ig
+                    db.update_video(job_id, ig_storage_url=ig_storage_url)
 
         thumb_path = video.get("thumbnail_path")
         thumb_url = video.get("thumbnail_url")
         if not thumb_path or not os.path.exists(thumb_path):
-            src_type = video.get("source_type") or "article"
             thumb_path, thumb_url = self._create_and_store_thumbnail(
                 job_id=job_id,
                 video_path=video_path,
                 title=video_title,
-                category="Podcast" if src_type == "podcast" else "Tech",
+                category="Podcast" if is_podcast else "Tech",
                 hook=video.get("hook") or "",
-                style_id=style_rotator.get_video_style() if src_type != "podcast" else "orion_billboard",
+                style_id="orion_billboard" if is_podcast else style_rotator.get_video_style(),
                 source_type=src_type,
-                upload_cloud=True,
+                upload_cloud=need_meta,
             )
-        elif not thumb_url or not str(thumb_url).startswith("http"):
+        elif need_meta and (not thumb_url or not str(thumb_url).startswith("http")):
             thumb_url = storage_uploader.upload_image(thumb_path, caption=f"🖼️ Cover Thumbnail: {video_title}")
             if thumb_url:
                 db.update_video(job_id, thumbnail_url=thumb_url)
 
-        results = {}
-        target = platform.lower().strip()
+        already_yt = str(video.get("youtube_url") or "")
+        already_ig = str(video.get("instagram_url") or "")
+        already_fb = str(video.get("facebook_url") or "")
 
         # 1. YouTube
         if target in ("youtube", "all", "both"):
-            db.log("INFO", "Pipeline", f"Manual immediate upload: Job #{job_id} -> YouTube Shorts...")
-            yt_res = youtube_uploader.upload_short(
-                video_path, video_title, description, tags, immediate=immediate, thumbnail_path=thumb_path
-            )
-            if yt_res and yt_res.get("url"):
-                yt_url = yt_res["url"]
-                db.update_video(job_id, youtube_id=yt_res.get("id"), youtube_url=yt_url)
-                results["youtube"] = yt_url
+            if target in ("all", "both") and already_yt.startswith("http"):
+                results["youtube"] = already_yt
             else:
-                results["youtube"] = "Failed (check YouTube credentials or logs)"
+                db.log("INFO", "Pipeline", f"Manual immediate upload: Job #{job_id} -> YouTube Shorts...")
+                yt_res = youtube_uploader.upload_short(
+                    video_path, video_title, description, tags, immediate=immediate, thumbnail_path=thumb_path
+                )
+                if yt_res and yt_res.get("url"):
+                    yt_url = yt_res["url"]
+                    db.update_video(job_id, youtube_id=yt_res.get("id"), youtube_url=yt_url)
+                    results["youtube"] = yt_url
+                else:
+                    results["youtube"] = "Failed (check YouTube credentials or logs)"
 
         # 2. Instagram
         if target in ("instagram", "all", "both"):
-            db.log("INFO", "Pipeline", f"Manual immediate upload: Job #{job_id} -> Instagram Reels...")
-            ig_res = instagram_uploader.post_reel(
-                ig_video_path, ig_storage_url, video_title, hindi_caption,
-                immediate=immediate, thumbnail_path=thumb_path, thumbnail_url=thumb_url
-            )
-            if ig_res:
-                db.update_video(job_id, instagram_url=ig_res)
-                results["instagram"] = ig_res
+            if target in ("all", "both") and already_ig.startswith("http"):
+                results["instagram"] = already_ig
             else:
-                results["instagram"] = "Failed (check Instagram credentials or logs)"
+                db.log("INFO", "Pipeline", f"Manual immediate upload: Job #{job_id} -> Instagram Reels...")
+                ig_res = instagram_uploader.post_reel(
+                    ig_video_path, ig_storage_url or "", video_title, hindi_caption,
+                    immediate=immediate, thumbnail_path=thumb_path, thumbnail_url=thumb_url
+                )
+                if ig_res:
+                    db.update_video(job_id, instagram_url=ig_res)
+                    results["instagram"] = ig_res
+                else:
+                    results["instagram"] = "Failed (check Instagram credentials or logs)"
 
         # 3. Facebook
         if target in ("facebook", "all", "both"):
-            db.log("INFO", "Pipeline", f"Manual immediate upload: Job #{job_id} -> Facebook Page Reels...")
-            fb_res = facebook_uploader.post_video_reel(
-                ig_video_path, ig_storage_url, video_title, hindi_caption,
-                immediate=immediate, thumbnail_path=thumb_path
-            )
-            if fb_res:
-                db.update_video(job_id, facebook_url=fb_res)
-                results["facebook"] = fb_res
+            if target in ("all", "both") and already_fb.startswith("http"):
+                results["facebook"] = already_fb
             else:
-                results["facebook"] = "Failed (check Facebook credentials or logs)"
+                db.log("INFO", "Pipeline", f"Manual immediate upload: Job #{job_id} -> Facebook Page Reels...")
+                fb_res = facebook_uploader.post_video_reel(
+                    ig_video_path, ig_storage_url or "", video_title, hindi_caption,
+                    immediate=immediate, thumbnail_path=thumb_path
+                )
+                if fb_res:
+                    db.update_video(job_id, facebook_url=fb_res)
+                    results["facebook"] = fb_res
+                else:
+                    results["facebook"] = "Failed (check Facebook credentials or logs)"
 
-        # Check if all destination platforms are now successfully published
+        # Update completion state and only clean up local MP4s if cloud backup URL exists and all enabled platforms succeeded
         latest_video = db.get_video(job_id) or {}
-        yt_done = bool(latest_video.get("youtube_url") and latest_video.get("youtube_url", "").startswith("http"))
-        ig_done = bool(latest_video.get("instagram_url") and latest_video.get("instagram_url", "").startswith("http")) or not config.INSTAGRAM_AUTO_POST
-        fb_done = bool(latest_video.get("facebook_url") and latest_video.get("facebook_url", "").startswith("http")) or not config.FACEBOOK_AUTO_POST
+        yt_done = str(latest_video.get("youtube_url") or "").startswith("http")
+        ig_done = str(latest_video.get("instagram_url") or "").startswith("http") or not config.INSTAGRAM_AUTO_POST
+        fb_done = str(latest_video.get("facebook_url") or "").startswith("http") or not config.FACEBOOK_AUTO_POST
+        has_cloud_backup = str(latest_video.get("storage_url") or "").startswith("http")
 
         if yt_done and ig_done and fb_done:
-            db.log("INFO", "Pipeline", f"All platforms now published for Job #{job_id}. Cleaning up local MP4 files to preserve VPS space (Telegram Cloud backup preserved).")
-            try:
-                if video_path and os.path.exists(video_path):
-                    os.remove(video_path)
-                if ig_video_path and ig_video_path != video_path and os.path.exists(ig_video_path):
-                    os.remove(ig_video_path)
-            except Exception as ce:
-                db.log("WARNING", "Pipeline", f"Cleanup note: {ce}")
+            db.update_video(job_id, status="completed")
+            if latest_video.get("article_url"):
+                db.update_article_status(latest_video["article_url"], "completed")
+            if has_cloud_backup:
+                db.log("INFO", "Pipeline", f"All platforms now published for Job #{job_id}. Cleaning up local MP4 files to preserve VPS space (Telegram Cloud backup preserved).")
+                try:
+                    if video_path and os.path.exists(video_path):
+                        os.remove(video_path)
+                    if ig_video_path and ig_video_path != video_path and os.path.exists(ig_video_path):
+                        os.remove(ig_video_path)
+                except Exception as ce:
+                    db.log("WARNING", "Pipeline", f"Cleanup note: {ce}")
 
+        any_ok = any(isinstance(v, str) and v.startswith("http") for v in results.values())
+        all_ok = bool(results) and all(isinstance(v, str) and v.startswith("http") for v in results.values())
         db.log("INFO", "Pipeline", f"Manual publish finished for Job #{job_id}: {results}")
         return {
-            "status": "success",
+            "status": "success" if all_ok else ("partial" if any_ok else "error"),
             "job_id": job_id,
             "platform": target,
             "results": results,
-            "message": f"Manual immediate publish complete for Job #{job_id} ({target.upper()})!"
+            "video": db.get_video(job_id),
+            "message": (
+                f"Published Job #{job_id} to {target.upper()}!"
+                if all_ok
+                else f"Manual publish completed with issues for Job #{job_id}: {results}"
+            ),
         }
 
 pipeline = PipelineOrchestrator()

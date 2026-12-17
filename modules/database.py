@@ -115,6 +115,15 @@ class Database:
                 )
             """)
 
+            cursor.execute("""
+                UPDATE videos
+                SET status = 'completed',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE status = 'rendered'
+                  AND youtube_url LIKE 'http%'
+                  AND (instagram_url LIKE 'http%' OR facebook_url LIKE 'http%')
+            """)
+
             conn.commit()
 
     def log(self, level: str, module: str, message: str):
@@ -352,7 +361,15 @@ class Database:
             cursor.execute("SELECT COUNT(*) FROM videos")
             total_videos = cursor.fetchone()[0]
 
-            cursor.execute("SELECT COUNT(*) FROM videos WHERE status = 'uploaded'")
+            cursor.execute(
+                """
+                SELECT COUNT(*) FROM videos
+                WHERE status = 'uploaded'
+                   OR youtube_url LIKE 'http%'
+                   OR instagram_url LIKE 'http%'
+                   OR facebook_url LIKE 'http%'
+                """
+            )
             total_published = cursor.fetchone()[0]
 
             cursor.execute("SELECT COUNT(*) FROM videos WHERE status = 'queued' OR status = 'rendering'")

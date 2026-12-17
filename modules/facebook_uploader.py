@@ -80,7 +80,7 @@ class FacebookUploader:
         Supports automated IST Peak Timing scheduling or direct immediate publication.
         Returns: Facebook Reel/Video URL (e.g. https://www.facebook.com/watch/?v=123456789)
         """
-        if not self.enabled:
+        if not self.enabled and not immediate:
             db.log("INFO", "Facebook", "Facebook auto-post is disabled in config.")
             return None
 

@@ -94,7 +94,7 @@ class YouTubeUploader:
         or immediate direct publishing when immediate=True.
         Returns: {"id": video_id, "url": f"https://youtube.com/shorts/{video_id}", "publish_at": publish_at, "scheduled": bool}
         """
-        if not self.enabled:
+        if not self.enabled and not immediate:
             db.log("INFO", "YouTube", "YouTube auto-upload is disabled in config.")
             return None
 

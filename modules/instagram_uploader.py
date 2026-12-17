@@ -292,7 +292,7 @@ class InstagramUploader:
         thumbnail_url: Optional[str] = None
     ) -> Optional[str]:
         """Unified publisher: tries Direct Binary Resumable Upload first, then URL Graph API, then instagrapi."""
-        if not self.enabled:
+        if not self.enabled and not immediate:
             db.log("INFO", "Instagram", "Instagram auto-post is disabled in config.")
             return None
 

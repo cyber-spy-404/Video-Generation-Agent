@@ -1725,8 +1725,12 @@
                 <a href="{{ v.youtube_url.split(' ')[0] }}" target="_blank" rel="noopener noreferrer" class="link-pill" style="color: #f87171;">
                   ▶️ YT Short
                 </a>
+                {% elif v.status not in ('error', 'failed') %}
+                <button type="button" class="link-pill" onclick="quickShareFromTable({{ v.id }}, 'youtube', this)" style="min-height: 36px; color: #f87171; border-color: rgba(239, 68, 68, 0.3);" title="Manually publish this video to YouTube Shorts now">
+                  ↗️ Share YT
+                </button>
                 {% else %}
-                <span style="color: var(--color-text-muted);">{{ v.youtube_url or 'Pending' }}</span>
+                <span style="color: var(--color-text-muted);">{{ v.youtube_url or '-' }}</span>
                 {% endif %}
               </td>
               <td>
@@ -1734,6 +1738,10 @@
                 <a href="{{ v.instagram_url }}" target="_blank" rel="noopener noreferrer" class="link-pill" style="color: #e879f9;">
                   📸 IG Reel
                 </a>
+                {% elif v.status not in ('error', 'failed') %}
+                <button type="button" class="link-pill" onclick="quickShareFromTable({{ v.id }}, 'instagram', this)" style="min-height: 36px; color: #f472b6; border-color: rgba(236, 72, 153, 0.3);" title="Manually publish this video to Instagram Reels now">
+                  ↗️ Share IG
+                </button>
                 {% else %}
                 <span style="color: var(--color-text-muted);">{{ v.instagram_url or '-' }}</span>
                 {% endif %}
@@ -1743,6 +1751,10 @@
                 <a href="{{ v.facebook_url }}" target="_blank" rel="noopener noreferrer" class="link-pill" style="color: #60a5fa;">
                   📘 FB Reel
                 </a>
+                {% elif v.status not in ('error', 'failed') %}
+                <button type="button" class="link-pill" onclick="quickShareFromTable({{ v.id }}, 'facebook', this)" style="min-height: 36px; color: #60a5fa; border-color: rgba(59, 130, 246, 0.3);" title="Manually publish this video to Facebook Page Reels now">
+                  ↗️ Share FB
+                </button>
                 {% else %}
                 <span style="color: var(--color-text-muted);">{{ v.facebook_url or '-' }}</span>
                 {% endif %}
@@ -1854,19 +1866,20 @@
               <span>⚡ Direct Manual Post (Immediate &bull; No Fixed Times)</span>
             </div>
             <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;">
-              <button onclick="manualPublish('youtube')" class="btn" style="background: rgba(239, 68, 68, 0.12); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); justify-content: center; font-size: 12px; padding: 7px 10px;" title="Post directly to YouTube Shorts as Public now">
+              <button id="btn-manual-youtube" onclick="manualPublish('youtube')" class="btn" style="min-height: 44px; background: rgba(239, 68, 68, 0.12); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); justify-content: center; font-size: 12px; padding: 7px 10px;" title="Post directly to YouTube Shorts as Public now">
                 ▶️ Post YouTube Now
               </button>
-              <button onclick="manualPublish('instagram')" class="btn" style="background: rgba(236, 72, 153, 0.12); color: #f472b6; border: 1px solid rgba(236, 72, 153, 0.35); justify-content: center; font-size: 12px; padding: 7px 10px;" title="Post directly to Instagram Reels live now">
+              <button id="btn-manual-instagram" onclick="manualPublish('instagram')" class="btn" style="min-height: 44px; background: rgba(236, 72, 153, 0.12); color: #f472b6; border: 1px solid rgba(236, 72, 153, 0.35); justify-content: center; font-size: 12px; padding: 7px 10px;" title="Post directly to Instagram Reels live now">
                 📸 Post Instagram Now
               </button>
-              <button onclick="manualPublish('facebook')" class="btn" style="background: rgba(59, 130, 246, 0.12); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.35); justify-content: center; font-size: 12px; padding: 7px 10px;" title="Post directly to Facebook Page Reels live now">
+              <button id="btn-manual-facebook" onclick="manualPublish('facebook')" class="btn" style="min-height: 44px; background: rgba(59, 130, 246, 0.12); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.35); justify-content: center; font-size: 12px; padding: 7px 10px;" title="Post directly to Facebook Page Reels live now">
                 📘 Post Facebook Now
               </button>
-              <button onclick="manualPublish('all')" class="btn" style="background: rgba(6, 182, 212, 0.15); color: #38bdf8; border: 1px solid rgba(6, 182, 212, 0.45); justify-content: center; font-size: 12px; padding: 7px 10px; font-weight: 700;" title="Post to all platforms simultaneously right now">
+              <button id="btn-manual-all" onclick="manualPublish('all')" class="btn" style="min-height: 44px; background: rgba(6, 182, 212, 0.15); color: #38bdf8; border: 1px solid rgba(6, 182, 212, 0.45); justify-content: center; font-size: 12px; padding: 7px 10px; font-weight: 700;" title="Post to all platforms simultaneously right now">
                 🚀 Post All Platforms Now
               </button>
             </div>
+            <div id="modal-publish-status" role="status" aria-live="polite" style="display: none; margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-size: 12px; line-height: 1.5; border: 1px solid rgba(56, 189, 248, 0.3); background: rgba(15, 23, 42, 0.8);"></div>
           </div>
         </div>
       </div>
@@ -2706,8 +2719,11 @@
           } else {
             ytBtn.style.display = "none";
           }
+          syncModalPublishButtons(v);
         }
       } catch (e) {}
+      const pubStatus = document.getElementById("modal-publish-status");
+      if (pubStatus) pubStatus.style.display = "none";
 
       modal.classList.add("active");
       document.body.style.overflow = "hidden";
@@ -2748,24 +2764,107 @@
       }
     }
 
+    function syncModalPublishButtons(v) {
+      const yt = v && v.youtube_url && String(v.youtube_url).startsWith("http");
+      const ig = v && v.instagram_url && String(v.instagram_url).startsWith("http");
+      const fb = v && v.facebook_url && String(v.facebook_url).startsWith("http");
+      const bYt = document.getElementById("btn-manual-youtube");
+      const bIg = document.getElementById("btn-manual-instagram");
+      const bFb = document.getElementById("btn-manual-facebook");
+      const bAll = document.getElementById("btn-manual-all");
+      if (bYt) bYt.textContent = yt ? "✅ YouTube Live (Repost)" : "▶️ Post YouTube Now";
+      if (bIg) bIg.textContent = ig ? "✅ IG Live (Repost)" : "📸 Post Instagram Now";
+      if (bFb) bFb.textContent = fb ? "✅ Facebook Live (Repost)" : "📘 Post Facebook Now";
+      if (bAll) bAll.textContent = (yt && ig && fb) ? "✅ All Platforms Live" : "🚀 Post Remaining / All";
+    }
+
     async function manualPublish(platform) {
       if (!currentPreviewJobId) return;
       const targetId = currentPreviewJobId;
       const platName = platform.toUpperCase();
-      if (!confirm(`Post Video Job #${targetId} to ${platName} immediately now without waiting for fixed schedule times?`)) {
-        return;
+      const btnIds = ["btn-manual-youtube", "btn-manual-instagram", "btn-manual-facebook", "btn-manual-all"];
+      const statusBox = document.getElementById("modal-publish-status");
+
+      btnIds.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = true;
+      });
+      if (statusBox) {
+        statusBox.style.display = "block";
+        statusBox.style.borderColor = "rgba(56, 189, 248, 0.35)";
+        statusBox.style.color = "#bae6fd";
+        statusBox.innerHTML = `⏳ Publishing Job #${targetId} to <strong>${escapeHtml(platName)}</strong> now... (Uploading video &amp; cover thumbnail; please wait 10–60s)`;
       }
+
       try {
         const resp = await fetch(`/api/video/${targetId}/publish/${platform}`, { method: "POST" });
         const res = await resp.json();
-        if (resp.ok) {
-          alert(res.message || `Job #${targetId} publishing to ${platName} initiated!`);
-          window.location.reload();
-        } else {
-          alert("Error: " + (res.detail || res.message || "Failed to publish"));
+        const resultEntries = Object.entries(res.results || {});
+        const summaryHtml = resultEntries.map(([k, val]) => {
+          const ok = typeof val === "string" && val.startsWith("http");
+          return ok
+            ? `<div>✅ <strong>${escapeHtml(k.toUpperCase())}:</strong> <a href="${escapeHtml(val)}" target="_blank" rel="noopener noreferrer" style="color: #34d399;">${escapeHtml(val)}</a></div>`
+            : `<div>⚠️ <strong>${escapeHtml(k.toUpperCase())}:</strong> ${escapeHtml(String(val))}</div>`;
+        }).join("") || `<div>${escapeHtml(res.message || res.detail || "Completed.")}</div>`;
+
+        if (statusBox) {
+          statusBox.style.borderColor = resp.ok ? "rgba(16, 185, 129, 0.45)" : "rgba(239, 68, 68, 0.45)";
+          statusBox.style.color = resp.ok ? "#a7f3d0" : "#fecaca";
+          statusBox.innerHTML = summaryHtml;
+        }
+        if (res.video) {
+          syncModalPublishButtons(res.video);
+          const ytBtn = document.getElementById("modal-btn-youtube");
+          if (ytBtn && res.video.youtube_url && res.video.youtube_url.startsWith("http")) {
+            ytBtn.href = res.video.youtube_url.split(" ")[0];
+            ytBtn.style.display = "inline-flex";
+          }
+          const storageBtn = document.getElementById("modal-btn-storage");
+          if (storageBtn && res.video.storage_url) {
+            storageBtn.href = res.video.storage_url;
+            storageBtn.style.display = "inline-flex";
+          }
+        }
+        lastKnownVideosSignature = "";
+        await pollLiveVideos();
+        refreshStats();
+      } catch (err) {
+        if (statusBox) {
+          statusBox.style.borderColor = "rgba(239, 68, 68, 0.45)";
+          statusBox.style.color = "#fecaca";
+          statusBox.textContent = "Error publishing: " + err.message;
+        }
+      } finally {
+        btnIds.forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.disabled = false;
+        });
+      }
+    }
+
+    async function quickShareFromTable(jobId, platform, btnEl) {
+      const origText = btnEl ? btnEl.textContent : "";
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = "⏳ Sharing...";
+      }
+      try {
+        const resp = await fetch(`/api/video/${jobId}/publish/${platform}`, { method: "POST" });
+        const res = await resp.json();
+        lastKnownVideosSignature = "";
+        await pollLiveVideos();
+        refreshStats();
+        const urlVal = (res.results || {})[platform];
+        if (!resp.ok || !urlVal || !String(urlVal).startsWith("http")) {
+          alert(urlVal || res.message || res.detail || `Could not share to ${platform.toUpperCase()}. Check Live Telemetry logs.`);
         }
       } catch (err) {
-        alert("Error publishing: " + err.message);
+        alert("Share error: " + err.message);
+      } finally {
+        if (btnEl && btnEl.isConnected) {
+          btnEl.disabled = false;
+          btnEl.textContent = origText;
+        }
       }
     }
 
@@ -3037,19 +3136,28 @@
             </a>` : `<span style="color: var(--color-text-muted);">-</span>`;
 
           const ytLink = v.youtube_url && v.youtube_url.startsWith('http') ? `
-            <a href="${v.youtube_url}" target="_blank" rel="noopener noreferrer" class="link-pill">
+            <a href="${v.youtube_url}" target="_blank" rel="noopener noreferrer" class="link-pill" style="color: #f87171;">
               ▶️ YT Short
-            </a>` : `<span style="color: var(--color-text-muted);">-</span>`;
+            </a>` : (!isFailed ? `
+            <button type="button" class="link-pill" onclick="quickShareFromTable(${v.id}, 'youtube', this)" style="min-height: 36px; color: #f87171; border-color: rgba(239, 68, 68, 0.3);" title="Manually publish to YouTube Shorts now">
+              ↗️ Share YT
+            </button>` : `<span style="color: var(--color-text-muted);">-</span>`);
 
           const igLink = v.instagram_url && v.instagram_url.startsWith('http') ? `
-            <a href="${v.instagram_url}" target="_blank" rel="noopener noreferrer" class="link-pill">
+            <a href="${v.instagram_url}" target="_blank" rel="noopener noreferrer" class="link-pill" style="color: #e879f9;">
               📸 IG Reel
-            </a>` : `<span style="color: var(--color-text-muted);">-</span>`;
+            </a>` : (!isFailed ? `
+            <button type="button" class="link-pill" onclick="quickShareFromTable(${v.id}, 'instagram', this)" style="min-height: 36px; color: #f472b6; border-color: rgba(236, 72, 153, 0.3);" title="Manually publish to Instagram Reels now">
+              ↗️ Share IG
+            </button>` : `<span style="color: var(--color-text-muted);">-</span>`);
 
           const fbLink = v.facebook_url && v.facebook_url.startsWith('http') ? `
-            <a href="${v.facebook_url}" target="_blank" rel="noopener noreferrer" class="link-pill">
+            <a href="${v.facebook_url}" target="_blank" rel="noopener noreferrer" class="link-pill" style="color: #60a5fa;">
               📘 FB Reel
-            </a>` : `<span style="color: var(--color-text-muted);">-</span>`;
+            </a>` : (!isFailed ? `
+            <button type="button" class="link-pill" onclick="quickShareFromTable(${v.id}, 'facebook', this)" style="min-height: 36px; color: #60a5fa; border-color: rgba(59, 130, 246, 0.3);" title="Manually publish to Facebook Page Reels now">
+              ↗️ Share FB
+            </button>` : `<span style="color: var(--color-text-muted);">-</span>`);
 
           const podBadge = v.source_type === 'podcast'
             ? `<span class="badge" style="background: rgba(232, 121, 249, 0.14); color: #e879f9; border: 1px solid rgba(232, 121, 249, 0.3); margin-right: 4px;">🎙️ PODCAST${v.clip_range ? ' ' + escapeHtml(v.clip_range) : ''}</span>`

@@ -720,10 +720,10 @@ async def retry_video_api(job_id: int, background_tasks: BackgroundTasks):
     })
 
 @app.post("/api/video/{job_id}/publish/{platform}")
-async def publish_video_platform_api(job_id: int, platform: str, background_tasks: BackgroundTasks):
+async def publish_video_platform_api(job_id: int, platform: str):
     """
     Manually publishes a video to a specific platform (or all) immediately without fixed scheduled times.
-    platform: 'youtube' | 'instagram' | 'facebook' | 'all'
+    Runs via threadpool and returns actual per-platform URLs/errors so UI shows real status immediately.
     """
     video = db.get_video(job_id)
     if not video:
@@ -734,13 +734,10 @@ async def publish_video_platform_api(job_id: int, platform: str, background_task
     if target not in valid_platforms:
         raise HTTPException(status_code=400, detail=f"Invalid platform '{platform}'. Choose from: {valid_platforms}")
 
-    background_tasks.add_task(pipeline.publish_video_to_platform, job_id=job_id, platform=target, immediate=True)
-    db.log("INFO", "WebDashboard", f"Manual publish triggered for Job #{job_id} to {target.upper()} (Immediate, no fixed times)")
-
-    return JSONResponse({
-        "status": "success",
-        "message": f"Publishing Job #{job_id} to {target.upper()} immediately without fixed times! Check Live Telemetry for updates."
-    })
+    db.log("INFO", "WebDashboard", f"Manual publish requested for Job #{job_id} -> {target.upper()} (Immediate)")
+    res = await asyncio.to_thread(pipeline.publish_video_to_platform, job_id=job_id, platform=target, immediate=True)
+    status_code = 200 if res.get("status") in ("success", "partial") else 400
+    return JSONResponse(res, status_code=status_code)
 
 @app.get("/api/stats")
 async def get_stats_api():
