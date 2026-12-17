@@ -540,6 +540,7 @@ def test_manual_podcast_publish_flow():
                 r_save = client.post("/api/podcast/cookies", json={"cookies_text": sample_netscape})
                 assert r_save.status_code == 200 and r_save.json()["configured"] is True
                 assert podcast_extractor._ydl_cookie_opts().get("cookiefile")
+                assert "node" in podcast_extractor._ydl_common_opts().get("js_runtimes", {})
                 r_del = client.delete("/api/podcast/cookies")
                 assert r_del.status_code == 200 and r_del.json()["configured"] is False
     finally:

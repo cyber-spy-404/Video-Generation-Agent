@@ -54,6 +54,23 @@ class PodcastExtractor:
         return {}
 
     @classmethod
+    def _ydl_common_opts(cls) -> Dict[str, Any]:
+        """Returns shared yt-dlp options enabling Node.js JS runtime + EJS solver + cookies when present."""
+        import shutil
+        js_runtimes: Dict[str, Any] = {"deno": {}}
+        node_bin = shutil.which("node") or (
+            "/usr/local/bin/node" if os.path.exists("/usr/local/bin/node") else None
+        )
+        if node_bin:
+            js_runtimes["node"] = {"path": node_bin}
+        opts: Dict[str, Any] = {
+            "js_runtimes": js_runtimes,
+            "remote_components": {"ejs:github"},
+        }
+        opts.update(cls._ydl_cookie_opts())
+        return opts
+
+    @classmethod
     def get_cookies_status(cls) -> Dict[str, Any]:
         """Returns sanitized status of server-side YouTube cookies (never exposes secret cookie contents)."""
         resolved = cls.resolve_cookies_path()
@@ -387,14 +404,13 @@ class PodcastExtractor:
             import yt_dlp
             ydl_opts = {
                 "skip_download": True,
+                "ignore_no_formats_error": True,
                 "quiet": True,
                 "no_warnings": True,
                 "writesubtitles": True,
                 "writeautomaticsub": True,
             }
-            cookie_opts = self._ydl_cookie_opts()
-            if cookie_opts:
-                ydl_opts.update(cookie_opts)
+            ydl_opts.update(self._ydl_common_opts())
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(canonical_url, download=False) or {}
         except Exception as e:
@@ -965,29 +981,41 @@ Output valid JSON array only. Ensure start_sec and end_sec are distinct non-over
 
         try:
             import yt_dlp
-            fmt = (
-                "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best"
+            fmt_primary = (
+                "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best"
                 if with_audio
-                else "bestvideo[height<=1080][ext=mp4]/best[height<=1080][ext=mp4]/best"
+                else "bestvideo[height<=1080][ext=mp4]/bestvideo[height<=1080]/best[height<=1080]/best"
             )
-            ydl_opts = {
-                "format": fmt,
-                "outtmpl": str(raw_seg),
-                "download_ranges": yt_dlp.utils.download_range_func(None, [(s_t, e_t)]),
-                "force_keyframes_at_cuts": True,
-                "merge_output_format": "mp4",
-                "quiet": True,
-                "no_warnings": True,
-                "overwrites": True,
-            }
-            cookie_opts = self._ydl_cookie_opts()
-            if cookie_opts:
-                ydl_opts.update(cookie_opts)
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                ydl.download([canonical_url])
+            fmt_fallback = "best[height<=1080]/best"
+            for fmt_try in (fmt_primary, fmt_fallback):
+                for leftover in self.cache_dir.glob(f"podcast_raw_{job_id}*"):
+                    try:
+                        leftover.unlink()
+                    except Exception:
+                        pass
+                ydl_opts = {
+                    "format": fmt_try,
+                    "outtmpl": str(raw_seg),
+                    "download_ranges": yt_dlp.utils.download_range_func(None, [(s_t, e_t)]),
+                    "force_keyframes_at_cuts": True,
+                    "merge_output_format": "mp4",
+                    "retries": 3,
+                    "fragment_retries": 3,
+                    "quiet": True,
+                    "no_warnings": True,
+                    "overwrites": True,
+                }
+                ydl_opts.update(self._ydl_common_opts())
+                try:
+                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                        ydl.download([canonical_url])
+                except Exception as try_err:
+                    if fmt_try == fmt_fallback:
+                        raise try_err
+                    continue
 
-            if raw_seg.exists() and raw_seg.stat().st_size > 10000:
-                return str(raw_seg)
+                if raw_seg.exists() and raw_seg.stat().st_size > 10000:
+                    return str(raw_seg)
         except Exception as e:
             db.log("WARNING", "PodcastExtractor", f"Segment download warning for job #{job_id}: {e}")
         return None

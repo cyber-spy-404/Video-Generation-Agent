@@ -22,10 +22,11 @@ class MediaExtractor:
             from modules.podcast_extractor import PodcastExtractor
             ydl_opts = {
                 "skip_download": True,
+                "ignore_no_formats_error": True,
                 "quiet": True,
                 "no_warnings": True
             }
-            ydl_opts.update(PodcastExtractor._ydl_cookie_opts())
+            ydl_opts.update(PodcastExtractor._ydl_common_opts())
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(url, download=False)
                 return {
@@ -47,24 +48,30 @@ class MediaExtractor:
         try:
             import yt_dlp
             from modules.podcast_extractor import PodcastExtractor
-            ydl_opts = {
-                "format": "bestaudio/best",
-                "outtmpl": str(self.cache_dir / "%(id)s.%(ext)s"),
-                "postprocessors": [{
-                    "key": "FFmpegExtractAudio",
-                    "preferredcodec": "mp3",
-                    "preferredquality": "192",
-                }],
-                "quiet": True,
-                "no_warnings": True
-            }
-            ydl_opts.update(PodcastExtractor._ydl_cookie_opts())
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(url, download=True)
-                downloaded_file = self.cache_dir / f"{info['id']}.mp3"
-                if downloaded_file.exists():
-                    shutil.move(str(downloaded_file), str(out_path))
-                    return str(out_path)
+            for fmt_try in ("bestaudio/best", "best[acodec!=none]/best"):
+                ydl_opts = {
+                    "format": fmt_try,
+                    "outtmpl": str(self.cache_dir / "%(id)s.%(ext)s"),
+                    "postprocessors": [{
+                        "key": "FFmpegExtractAudio",
+                        "preferredcodec": "mp3",
+                        "preferredquality": "192",
+                    }],
+                    "retries": 3,
+                    "quiet": True,
+                    "no_warnings": True
+                }
+                ydl_opts.update(PodcastExtractor._ydl_common_opts())
+                try:
+                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                        info = ydl.extract_info(url, download=True)
+                        downloaded_file = self.cache_dir / f"{info['id']}.mp3"
+                        if downloaded_file.exists():
+                            shutil.move(str(downloaded_file), str(out_path))
+                            return str(out_path)
+                except Exception as inner_e:
+                    if fmt_try == "best[acodec!=none]/best":
+                        raise inner_e
         except Exception as e:
             db.log("WARNING", "MediaExtractor", f"yt-dlp audio download failed: {e}")
         return None
