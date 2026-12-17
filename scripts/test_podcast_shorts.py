@@ -474,6 +474,7 @@ def test_podcast_2x_schedule_and_queue_isolation():
 def test_manual_podcast_publish_flow():
     print("[7] Testing manual Podcast Short publish API (YouTube, Facebook, Instagram, status completion)...")
     import tempfile
+    from unittest.mock import MagicMock
     from fastapi.testclient import TestClient
     from modules.database import db
     from modules.dashboard import app
@@ -543,6 +544,33 @@ def test_manual_podcast_publish_flow():
                 assert "node" in podcast_extractor._ydl_common_opts().get("js_runtimes", {})
                 r_del = client.delete("/api/podcast/cookies")
                 assert r_del.status_code == 200 and r_del.json()["configured"] is False
+
+        # Verify download_raw_segment falls back cleanly to local trim when download_ranges crashes (-11)
+        class _FakeYDL:
+            calls = 0
+            def __init__(self, opts):
+                self.opts = opts
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def download(self, urls):
+                _FakeYDL.calls += 1
+                if "download_ranges" in self.opts:
+                    raise RuntimeError("ERROR: ffmpeg exited with code -11")
+                full_p = Path(self.opts["outtmpl"].replace("%(ext)s", "mp4"))
+                full_p.write_bytes(b"0" * 15000)
+
+        def _fake_trim(cmd, **kw):
+            Path(cmd[-1]).write_bytes(b"1" * 15000)
+            return MagicMock(returncode=0)
+
+        with patch("yt_dlp.YoutubeDL", _FakeYDL), \
+             patch("modules.podcast_extractor.subprocess.run", side_effect=_fake_trim):
+            seg_out = podcast_extractor.download_raw_segment("https://www.youtube.com/watch?v=sNJl3kSHZoc", 32.0, 77.0, job_id=9876, with_audio=True)
+            assert seg_out and Path(seg_out).exists()
+            assert _FakeYDL.calls == 2
+            Path(seg_out).unlink()
     finally:
         db.delete_video(pod_job)
         for p in (vid_path, img_path):

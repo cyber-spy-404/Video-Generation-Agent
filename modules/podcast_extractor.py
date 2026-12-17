@@ -993,36 +993,92 @@ Output valid JSON array only. Ensure start_sec and end_sec are distinct non-over
                 if with_audio
                 else "bestvideo[height<=1080][ext=mp4]/bestvideo[height<=1080]/best[height<=1080]/best"
             )
-            fmt_fallback = "best[height<=1080]/best"
-            for fmt_try in (fmt_primary, fmt_fallback):
-                for leftover in self.cache_dir.glob(f"podcast_raw_{job_id}*"):
-                    try:
-                        leftover.unlink()
-                    except Exception:
-                        pass
-                ydl_opts = {
-                    "format": fmt_try,
-                    "outtmpl": str(raw_seg),
-                    "download_ranges": yt_dlp.utils.download_range_func(None, [(s_t, e_t)]),
-                    "force_keyframes_at_cuts": True,
-                    "merge_output_format": "mp4",
-                    "retries": 3,
-                    "fragment_retries": 3,
-                    "quiet": True,
-                    "no_warnings": True,
-                    "overwrites": True,
-                }
-                ydl_opts.update(self._ydl_common_opts())
+            for leftover in self.cache_dir.glob(f"podcast_raw_{job_id}*"):
                 try:
-                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                        ydl.download([canonical_url])
-                except Exception as try_err:
-                    if fmt_try == fmt_fallback:
-                        raise try_err
-                    continue
+                    leftover.unlink()
+                except Exception:
+                    pass
 
-                if raw_seg.exists() and raw_seg.stat().st_size > 10000:
-                    return str(raw_seg)
+            # Attempt 1: fast partial range fetch via yt-dlp download_ranges
+            range_opts = {
+                "format": fmt_primary,
+                "outtmpl": str(raw_seg),
+                "download_ranges": yt_dlp.utils.download_range_func(None, [(s_t, e_t)]),
+                "force_keyframes_at_cuts": True,
+                "merge_output_format": "mp4",
+                "hls_prefer_native": True,
+                "retries": 2,
+                "fragment_retries": 2,
+                "quiet": True,
+                "no_warnings": True,
+                "overwrites": True,
+            }
+            range_opts.update(self._ydl_common_opts())
+            try:
+                with yt_dlp.YoutubeDL(range_opts) as ydl:
+                    ydl.download([canonical_url])
+            except Exception as range_err:
+                db.log("WARNING", "PodcastExtractor", f"Range fetch skipped for job #{job_id} ({range_err}); switching to native download + local trim...")
+
+            if raw_seg.exists() and raw_seg.stat().st_size > 10000:
+                return str(raw_seg)
+
+            # Attempt 2: Pure Python HTTP download (avoids static ffmpeg HTTPS SIGSEGV/-11) + local ffmpeg trim
+            for leftover in self.cache_dir.glob(f"podcast_raw_{job_id}*"):
+                try:
+                    leftover.unlink()
+                except Exception:
+                    pass
+            full_tmp_tpl = str(self.cache_dir / f"podcast_full_{job_id}.%(ext)s")
+            full_fmt = (
+                "best[height<=720][ext=mp4][protocol^=http]/best[height<=720][ext=mp4]/best[ext=mp4]/best"
+                if with_audio
+                else "best[height<=720][ext=mp4][protocol^=http]/bestvideo[height<=720][ext=mp4][protocol^=http]/best[ext=mp4]/best"
+            )
+            full_opts = {
+                "format": full_fmt,
+                "outtmpl": full_tmp_tpl,
+                "merge_output_format": "mp4",
+                "hls_prefer_native": True,
+                "retries": 3,
+                "fragment_retries": 3,
+                "quiet": True,
+                "no_warnings": True,
+                "overwrites": True,
+            }
+            full_opts.update(self._ydl_common_opts())
+            with yt_dlp.YoutubeDL(full_opts) as ydl:
+                ydl.download([canonical_url])
+
+            downloaded_full = next(
+                (p for p in sorted(self.cache_dir.glob(f"podcast_full_{job_id}.*")) if p.is_file() and p.stat().st_size > 10000),
+                None,
+            )
+            if downloaded_full:
+                try:
+                    trim_cmd = [
+                        "ffmpeg", "-y",
+                        "-ss", f"{s_t:.3f}",
+                        "-i", str(downloaded_full),
+                        "-t", f"{dur:.3f}",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+                        "-pix_fmt", "yuv420p",
+                    ]
+                    if with_audio:
+                        trim_cmd.extend(["-c:a", "aac", "-b:a", "192k"])
+                    else:
+                        trim_cmd.append("-an")
+                    trim_cmd.extend(["-movflags", "+faststart", str(raw_seg)])
+                    subprocess.run(trim_cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                finally:
+                    for leftover in self.cache_dir.glob(f"podcast_full_{job_id}.*"):
+                        try:
+                            leftover.unlink()
+                        except Exception:
+                            pass
+
+            if raw_seg.exists() and raw_seg.stat().st_size > 10000:
+                return str(raw_seg)
         except Exception as e:
             db.log("WARNING", "PodcastExtractor", f"Segment download warning for job #{job_id}: {e}")
         return None

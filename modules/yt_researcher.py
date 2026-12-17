@@ -57,6 +57,7 @@ class MediaExtractor:
                         "preferredcodec": "mp3",
                         "preferredquality": "192",
                     }],
+                    "hls_prefer_native": True,
                     "retries": 3,
                     "quiet": True,
                     "no_warnings": True
