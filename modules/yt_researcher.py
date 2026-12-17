@@ -19,11 +19,13 @@ class MediaExtractor:
         """Extracts complete metadata from a video URL using yt-dlp."""
         try:
             import yt_dlp
+            from modules.podcast_extractor import PodcastExtractor
             ydl_opts = {
                 "skip_download": True,
                 "quiet": True,
                 "no_warnings": True
             }
+            ydl_opts.update(PodcastExtractor._ydl_cookie_opts())
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(url, download=False)
                 return {
@@ -44,6 +46,7 @@ class MediaExtractor:
         out_path = self.cache_dir / output_name
         try:
             import yt_dlp
+            from modules.podcast_extractor import PodcastExtractor
             ydl_opts = {
                 "format": "bestaudio/best",
                 "outtmpl": str(self.cache_dir / "%(id)s.%(ext)s"),
@@ -55,6 +58,7 @@ class MediaExtractor:
                 "quiet": True,
                 "no_warnings": True
             }
+            ydl_opts.update(PodcastExtractor._ydl_cookie_opts())
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(url, download=True)
                 downloaded_file = self.cache_dir / f"{info['id']}.mp3"

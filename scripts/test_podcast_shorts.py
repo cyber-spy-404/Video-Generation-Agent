@@ -525,8 +525,23 @@ def test_manual_podcast_publish_flow():
             assert body_all["results"]["instagram"] == "https://www.instagram.com/reel/igMan1/"
 
         html = client.get("/").text
-        for dom_id in ("btn-manual-youtube", "btn-manual-instagram", "btn-manual-facebook", "btn-manual-all", "modal-publish-status"):
+        for dom_id in ("btn-manual-youtube", "btn-manual-instagram", "btn-manual-facebook", "btn-manual-all", "modal-publish-status", "badge-yt-cookies", "input-podcast-cookies", "btn-save-podcast-cookies"):
             assert dom_id in html, f"Missing DOM ID #{dom_id}"
+
+        # Verify YouTube cookies API + fail-fast bot-check error
+        import config as _cfg
+        r_bad_cookie = client.post("/api/podcast/cookies", json={"cookies_text": "not valid"})
+        assert r_bad_cookie.status_code == 400
+        with tempfile.TemporaryDirectory() as cdir:
+            with patch.object(_cfg, "STORAGE_DIR", Path(cdir)), \
+                 patch.object(_cfg, "BASE_DIR", Path(cdir)), \
+                 patch.object(_cfg, "YOUTUBE_COOKIES_FILE", "youtube_cookies.txt"):
+                sample_netscape = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2147483647\tCONSENT\tYES+1\n"
+                r_save = client.post("/api/podcast/cookies", json={"cookies_text": sample_netscape})
+                assert r_save.status_code == 200 and r_save.json()["configured"] is True
+                assert podcast_extractor._ydl_cookie_opts().get("cookiefile")
+                r_del = client.delete("/api/podcast/cookies")
+                assert r_del.status_code == 200 and r_del.json()["configured"] is False
     finally:
         db.delete_video(pod_job)
         for p in (vid_path, img_path):

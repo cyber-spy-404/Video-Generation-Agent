@@ -28,15 +28,76 @@ class PodcastExtractor:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
-    def _ydl_cookie_opts() -> Dict[str, Any]:
-        """Returns optional yt-dlp cookiefile configuration when YOUTUBE_COOKIES_FILE exists on disk."""
+    def resolve_cookies_path() -> Optional[Path]:
+        """Returns the first existing non-empty YouTube cookies.txt file path."""
+        candidates = []
+        cfg_val = getattr(config, "YOUTUBE_COOKIES_FILE", "") or ""
+        if cfg_val:
+            p = Path(cfg_val)
+            candidates.append(p if p.is_absolute() else (config.BASE_DIR / p))
+        candidates.append(config.STORAGE_DIR / "youtube_cookies.txt")
+        candidates.append(config.BASE_DIR / "youtube_cookies.txt")
+        for cand in candidates:
+            try:
+                if cand.exists() and cand.is_file() and cand.stat().st_size > 20:
+                    return cand
+            except Exception:
+                continue
+        return None
+
+    @classmethod
+    def _ydl_cookie_opts(cls) -> Dict[str, Any]:
+        """Returns optional yt-dlp cookiefile configuration when a valid cookies.txt exists on disk."""
+        resolved = cls.resolve_cookies_path()
+        if resolved:
+            return {"cookiefile": str(resolved)}
+        return {}
+
+    @classmethod
+    def get_cookies_status(cls) -> Dict[str, Any]:
+        """Returns sanitized status of server-side YouTube cookies (never exposes secret cookie contents)."""
+        resolved = cls.resolve_cookies_path()
+        if not resolved:
+            return {"configured": False, "path": str(config.STORAGE_DIR / "youtube_cookies.txt"), "cookie_count": 0}
         try:
-            cookie_path = getattr(config, "YOUTUBE_COOKIES_FILE", None)
-            if cookie_path and os.path.exists(str(cookie_path)):
-                return {"cookiefile": str(cookie_path)}
+            lines = [ln for ln in resolved.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip() and not ln.strip().startswith("#")]
+            return {"configured": len(lines) > 0, "path": resolved.name, "cookie_count": len(lines)}
+        except Exception:
+            return {"configured": False, "path": str(config.STORAGE_DIR / "youtube_cookies.txt"), "cookie_count": 0}
+
+    @classmethod
+    def save_cookies_text(cls, raw_text: str) -> Dict[str, Any]:
+        """Validates and persists Netscape-format YouTube cookies to storage/youtube_cookies.txt."""
+        text = (raw_text or "").strip()
+        if not text:
+            raise ValueError("Paste your Netscape-format cookies.txt content or upload a cookies.txt file.")
+        data_lines = [ln for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+        yt_lines = [ln for ln in data_lines if "\t" in ln and ("youtube.com" in ln or "google.com" in ln)]
+        if not yt_lines:
+            raise ValueError("Invalid cookies format. Export Netscape cookies.txt while signed in to YouTube (must contain tab-separated youtube.com entries).")
+        target = config.STORAGE_DIR / "youtube_cookies.txt"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not text.startswith("#"):
+            text = "# Netscape HTTP Cookie File\n" + text
+        target.write_text(text + "\n", encoding="utf-8")
+        try:
+            os.chmod(target, 0o600)
         except Exception:
             pass
-        return {}
+        return cls.get_cookies_status()
+
+    @classmethod
+    def clear_cookies(cls) -> bool:
+        """Removes stored server YouTube cookies files."""
+        removed = False
+        for cand in (config.STORAGE_DIR / "youtube_cookies.txt", config.BASE_DIR / "youtube_cookies.txt"):
+            try:
+                if cand.exists():
+                    cand.unlink()
+                    removed = True
+            except Exception:
+                pass
+        return removed
 
     @classmethod
     def extract_video_id(cls, url: str) -> Optional[str]:
@@ -321,6 +382,7 @@ class PodcastExtractor:
         db.log("INFO", "PodcastExtractor", f"Inspecting YouTube podcast: {canonical_url}")
 
         info: Dict[str, Any] = {}
+        bot_blocked = False
         try:
             import yt_dlp
             ydl_opts = {
@@ -336,7 +398,22 @@ class PodcastExtractor:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(canonical_url, download=False) or {}
         except Exception as e:
+            err_str = str(e)
+            if "not a bot" in err_str.lower() or "use --cookies" in err_str.lower():
+                bot_blocked = True
             db.log("WARNING", "PodcastExtractor", f"yt-dlp metadata warning for {video_id}: {e}")
+
+        if bot_blocked and not info:
+            has_cookies = bool(self._ydl_cookie_opts())
+            if has_cookies:
+                raise ValueError(
+                    "YouTube rejected the current cookies ('Sign in to confirm you're not a bot'). "
+                    "Re-export fresh Netscape cookies.txt while signed in to YouTube and update it in Podcast Options -> YouTube Cookies."
+                )
+            raise ValueError(
+                "YouTube requires sign-in cookies from this cloud server IP ('Sign in to confirm you're not a bot'). "
+                "Open 'More Options -> YouTube Authentication Cookies' above to upload/paste your youtube_cookies.txt, then retry."
+            )
 
         title = info.get("title") or f"YouTube Podcast ({video_id})"
         channel = info.get("uploader") or info.get("channel") or "YouTube Podcast"

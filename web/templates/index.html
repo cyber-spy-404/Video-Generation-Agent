@@ -1262,7 +1262,7 @@
     <section id="podcast-panel" class="podcast-panel" aria-label="YouTube Podcast to Shorts Studio">
       <div class="creator-header">
         <div class="creator-title-group">
-          <h2>🎙️ YouTube Podcast-to-Shorts Generator <span class="badge" style="background: rgba(0, 229, 255, 0.14); color: var(--color-brand-cyan); border: 1px solid rgba(0, 229, 255, 0.35);">SPEAKER-TRACKED 9:16 SHORTS</span></h2>
+          <h2>🎙️ YouTube Podcast-to-Shorts Generator <span class="badge" style="background: rgba(0, 229, 255, 0.14); color: var(--color-brand-cyan); border: 1px solid rgba(0, 229, 255, 0.35);">SPEAKER-TRACKED 9:16 SHORTS</span> <span id="badge-yt-cookies" class="badge tabular" style="background: {% if state.podcast_cookies and state.podcast_cookies.configured %}rgba(16, 185, 129, 0.14){% else %}rgba(245, 158, 11, 0.14){% endif %}; color: {% if state.podcast_cookies and state.podcast_cookies.configured %}#34d399{% else %}#fbbf24{% endif %}; border: 1px solid {% if state.podcast_cookies and state.podcast_cookies.configured %}rgba(16, 185, 129, 0.35){% else %}rgba(245, 158, 11, 0.35){% endif %};">{% if state.podcast_cookies and state.podcast_cookies.configured %}🍪 YT Cookies Ready ({{ state.podcast_cookies.cookie_count }}){% else %}🍪 YT Cookies Not Set{% endif %}</span></h2>
           <p>Paste any YouTube podcast link to crop a speaker-tracked 9:16 Short keeping the real speakers' original voice and word-synced captions.</p>
         </div>
       </div>
@@ -1397,6 +1397,21 @@
               <input type="checkbox" id="chk-podcast-autopublish" style="accent-color: var(--color-brand-cyan); width: 18px; height: 18px;" />
               <span>Auto-publish immediately to configured socials (leave unchecked to preview &amp; download first)</span>
             </label>
+
+            <!-- YouTube Authentication Cookies (for cloud server IPs where YouTube shows "Sign in to confirm you're not a bot") -->
+            <div id="podcast-cookies-box" style="padding: 12px 14px; border-radius: 10px; background: rgba(10, 16, 30, 0.65); border: 1px solid rgba(255, 255, 255, 0.1); display: flex; flex-direction: column; gap: 8px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                <span style="font-size: 12px; font-weight: 700; color: var(--color-text-primary);">🍪 YouTube Authentication Cookies (<code>cookies.txt</code>)</span>
+                <span style="font-size: 11px; color: var(--color-text-muted);">Needed if YouTube blocks cloud IPs with "Sign in to confirm you're not a bot"</span>
+              </div>
+              <textarea id="input-podcast-cookies" rows="3" class="input-text" style="min-height: 68px; font-family: var(--font-mono); font-size: 11px; padding: 8px 10px;" placeholder="# Netscape HTTP Cookie File — paste exported YouTube cookies.txt here, or choose a file below..."></textarea>
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <input type="file" id="file-podcast-cookies" accept=".txt" style="display: none;" onchange="loadCookiesFile(this)" />
+                <button type="button" class="btn btn-secondary" onclick="document.getElementById('file-podcast-cookies').click()" style="min-height: 44px; padding: 8px 12px; font-size: 12px;">📁 Load cookies.txt</button>
+                <button type="button" id="btn-save-podcast-cookies" class="btn btn-secondary" onclick="savePodcastCookies()" style="min-height: 44px; padding: 8px 14px; font-size: 12px; color: #34d399; border-color: rgba(16, 185, 129, 0.38);">💾 Save YouTube Cookies</button>
+                <button type="button" class="btn btn-secondary" onclick="clearPodcastCookies()" style="min-height: 44px; padding: 8px 12px; font-size: 12px; color: #f87171; border-color: rgba(239, 68, 68, 0.3);">🗑️ Clear</button>
+              </div>
+            </div>
           </div>
         </details>
 
@@ -2182,7 +2197,12 @@
         const data = await resp.json();
         if (!resp.ok) {
           document.getElementById("podcast-analysis-result").style.display = "none";
-          showPodcastToast(data.message || "Failed to analyze podcast.", true);
+          const msg = data.message || "Failed to analyze podcast.";
+          showPodcastToast(msg, true);
+          if (msg.toLowerCase().includes("cookie") || msg.toLowerCase().includes("not a bot")) {
+            const det = document.getElementById("podcast-advanced-options");
+            if (det) det.open = true;
+          }
           return;
         }
 
@@ -2429,6 +2449,74 @@
           renderPodcastQueueItems(data.items || []);
         }
       } catch (e) {}
+    }
+
+    async function clearPodcastCookies() {
+      try {
+        const resp = await fetch("/api/podcast/cookies", { method: "DELETE" });
+        const data = await resp.json();
+        updateCookiesBadge(data);
+        showPodcastToast(data.message || "Cleared YouTube cookies.");
+      } catch (err) {
+        showPodcastToast("Error clearing cookies: " + err.message, true);
+      }
+    }
+
+    function updateCookiesBadge(info) {
+      const b = document.getElementById("badge-yt-cookies");
+      if (!b || !info) return;
+      if (info.configured) {
+        b.style.background = "rgba(16, 185, 129, 0.14)";
+        b.style.color = "#34d399";
+        b.style.borderColor = "rgba(16, 185, 129, 0.35)";
+        b.textContent = `🍪 YT Cookies Ready (${info.cookie_count || 0})`;
+      } else {
+        b.style.background = "rgba(245, 158, 11, 0.14)";
+        b.style.color = "#fbbf24";
+        b.style.borderColor = "rgba(245, 158, 11, 0.35)";
+        b.textContent = "🍪 YT Cookies Not Set";
+      }
+    }
+
+    function loadCookiesFile(inputEl) {
+      const file = inputEl && inputEl.files && inputEl.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const ta = document.getElementById("input-podcast-cookies");
+        if (ta) ta.value = String(ev.target.result || "");
+      };
+      reader.readAsText(file);
+    }
+
+    async function savePodcastCookies() {
+      const ta = document.getElementById("input-podcast-cookies");
+      const raw = ta ? ta.value.trim() : "";
+      if (!raw) {
+        showPodcastToast("Paste or load your Netscape cookies.txt content first.", true);
+        return;
+      }
+      const btn = document.getElementById("btn-save-podcast-cookies");
+      if (btn) btn.disabled = true;
+      try {
+        const resp = await fetch("/api/podcast/cookies", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cookies_text: raw })
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+          if (ta) ta.value = "";
+          updateCookiesBadge(data);
+          showPodcastToast(data.message || "YouTube cookies saved!");
+        } else {
+          showPodcastToast(data.message || "Invalid cookies.txt format.", true);
+        }
+      } catch (err) {
+        showPodcastToast("Failed saving cookies: " + err.message, true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     }
 
     async function runPodcastAutopilotNow() {

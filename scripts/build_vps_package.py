@@ -76,7 +76,7 @@ def build_package(include_secrets: bool = False):
                 if file_path == OUTPUT_ZIP:
                     continue
 
-                if not include_secrets and file in EXCLUDE_FILES:
+                if not include_secrets and (file in EXCLUDE_FILES or "cookies" in file.lower()):
                     continue
 
                 if file_path.suffix.lower() in EXCLUDE_EXTS:

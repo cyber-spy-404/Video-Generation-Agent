@@ -34,6 +34,7 @@ from modules.style_analyzer import style_analyzer
 from modules.timing_manager import timing_manager
 from modules.telegram_agent import telegram_agent
 from modules.voicestudio_client import voicestudio_client, voicestudio_server
+from modules.podcast_extractor import PodcastExtractor
 
 app = FastAPI(title="CyberShorts AI VPS Mission Control", version="2.0.0")
 
@@ -62,6 +63,7 @@ async def dashboard_home(request: Request):
         "podcast_today": db.get_completed_podcast_shorts_count_today(),
         "max_podcast_shorts_per_day": MAX_PODCAST_SHORTS_PER_DAY,
         "podcast_queue": db.get_podcast_queue(limit=25),
+        "podcast_cookies": PodcastExtractor.get_cookies_status(),
         "completed_categories": completed_categories,
         "has_ai": any("ai" in c.lower() or "frontier" in c.lower() for c in completed_categories),
         "has_cyber": any("cyber" in c.lower() or "offensive" in c.lower() or "pentest" in c.lower() for c in completed_categories),
@@ -337,6 +339,38 @@ async def run_podcast_autopilot_now_api(background_tasks: BackgroundTasks):
         "message": "Podcast Shorts Autopilot started in background! Watch Live Telemetry & Queue below.",
     })
 
+@app.get("/api/podcast/cookies")
+async def get_podcast_cookies_api():
+    """Returns whether YouTube authentication cookies.txt is configured on this server."""
+    return JSONResponse({"status": "success", **PodcastExtractor.get_cookies_status()})
+
+@app.post("/api/podcast/cookies")
+async def save_podcast_cookies_api(request: Request):
+    """Saves user-provided Netscape cookies.txt into persistent storage/youtube_cookies.txt for yt-dlp."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    raw_text = body.get("cookies_text") or ""
+    try:
+        status = PodcastExtractor.save_cookies_text(raw_text)
+        db.log("INFO", "WebDashboard", f"Saved YouTube cookies ({status.get('cookie_count', 0)} entries) for podcast downloads.")
+        return JSONResponse({
+            "status": "success",
+            **status,
+            "message": f"Saved YouTube cookies ({status.get('cookie_count', 0)} entries)! Retry your podcast link now.",
+        })
+    except ValueError as err:
+        return JSONResponse({"status": "error", "message": str(err)}, status_code=400)
+
+@app.delete("/api/podcast/cookies")
+async def delete_podcast_cookies_api():
+    """Clears stored server YouTube cookies."""
+    PodcastExtractor.clear_cookies()
+    status = PodcastExtractor.get_cookies_status()
+    db.log("INFO", "WebDashboard", "Cleared stored YouTube cookies.")
+    return JSONResponse({"status": "success", **status, "message": "Cleared YouTube cookies."})
+
 @app.get("/api/styles")
 async def list_styles_api():
     """Returns all available visual layouts, OrionEdits styles, audio modes, and theme presets."""
@@ -446,6 +480,7 @@ async def get_system_state_api():
         "max_podcast_shorts_per_day": MAX_PODCAST_SHORTS_PER_DAY,
         "podcast_auto_post": PODCAST_AUTO_POST,
         "podcast_slots_ist": PODCAST_POST_TIMES_IST,
+        "podcast_cookies": PodcastExtractor.get_cookies_status(),
         "completed_categories": completed_categories,
         "has_ai": any("ai" in c.lower() or "frontier" in c.lower() for c in completed_categories),
         "has_cyber": any("cyber" in c.lower() or "offensive" in c.lower() or "pentest" in c.lower() for c in completed_categories),
