@@ -47,10 +47,17 @@ class PodcastExtractor:
 
     @classmethod
     def _ydl_cookie_opts(cls) -> Dict[str, Any]:
-        """Returns optional yt-dlp cookiefile configuration when a valid cookies.txt exists on disk."""
+        """Returns optional yt-dlp cookiefile configuration using a scratch copy so saved cookies are never truncated."""
+        import shutil
         resolved = cls.resolve_cookies_path()
         if resolved:
-            return {"cookiefile": str(resolved)}
+            runtime_copy = CACHE_DIR / "yt_cookies_runtime.txt"
+            try:
+                runtime_copy.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(resolved, runtime_copy)
+                return {"cookiefile": str(runtime_copy)}
+            except Exception:
+                return {"cookiefile": str(resolved)}
         return {}
 
     @classmethod
